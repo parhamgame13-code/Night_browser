@@ -33,7 +33,7 @@ Requires Node.js 22 and npm.
 
 ```bash
 git clone https://github.com/parhamgame13-code/Night_browser.git
-cd morph-browser
+cd Night_browser
 npm install
 npm start          # on Linux, if the sandbox refuses: npm start -- --no-sandbox
 npm test           # full test suite
