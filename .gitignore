@@ -6,3 +6,12 @@ src/renderer/bundle.js
 src/renderer/bundle.css
 src/renderer/bundle.js.map
 src/renderer/bundle.css.map
+
+# Local app data must never be committed
+store.json
+store.key
+profiles/
+browsers/
+.env
+.env.*
+*.log

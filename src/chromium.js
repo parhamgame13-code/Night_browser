@@ -69,26 +69,9 @@ function findChromium({
 
 // The real major version of a binary, so an automatic user-agent can never disagree with the
 // Client Hints the same binary sends. Cached per executable; a failure is cached as null.
-// On Windows `chrome.exe --version` opens a browser window instead of printing, so the version
-// folder Chromium-based installs keep next to the binary is read first.
-function windowsVersionDir(executable) {
-  try {
-    const versions = fs.readdirSync(path.dirname(executable))
-      .filter((name) => /^\d+\.\d+\.\d+\.\d+$/.test(name))
-      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
-    return versions.length ? versions[0].split('.')[0] : null;
-  } catch {
-    return null;
-  }
-}
-
-function detectBrowserMajor(executable, { run = execFileAsync, platform = process.platform } = {}) {
+function detectBrowserMajor(executable, { run = execFileAsync } = {}) {
   if (majorCache.has(executable)) return majorCache.get(executable);
   const pending = (async () => {
-    if (platform === 'win32') {
-      const fromDir = windowsVersionDir(executable);
-      if (fromDir) return fromDir;
-    }
     try {
       const { stdout } = await run(executable, ['--version'], { timeout: 5000 });
       const match = /(\d+)\.\d+\.\d+\.\d+/.exec(String(stdout || ''));
@@ -115,6 +98,9 @@ function buildArgs({
   extraFlags = [],
   noSandbox = false,
   extensionDebugging = false,
+  platform = process.platform,
+  // A Linux host without /dev/dri has no GPU Chromium can use (VMs, headless servers).
+  hasGpu = platform !== 'linux' || fs.existsSync('/dev/dri'),
 }) {
   const args = [
     `--user-data-dir=${profileDir}`,
@@ -135,7 +121,16 @@ function buildArgs({
     '--metrics-recording-only',
     '--disable-breakpad',
     '--disable-features=OptimizationHints,MediaRouter,Translate,AutofillServerCommunication,CalculateNativeWinOcclusion,InterestFeedContentSuggestions,CertificateTransparencyComponentUpdater,NetworkTimeServiceQuerying',
+    // Without a GPU (VMs, headless hosts) Chromium disables WebGL entirely, which no normal
+    // desktop Chrome does and fingerprint checks notice at once. This only re-enables the
+    // SwiftShader software fallback when no GPU is usable; a real GPU is unaffected.
+    '--enable-unsafe-swiftshader',
   ];
+  // On a GPU-less Linux host the fallback above is not enough (verified on Chrome for Testing
+  // 161: WebGL stays unavailable), so WebGL is pinned to SwiftShader explicitly. The renderer
+  // string then honestly reports SwiftShader instead of WebGL being missing altogether. Hosts
+  // with a real GPU never get these flags.
+  if (!hasGpu) args.push('--use-gl=angle', '--use-angle=swiftshader-webgl');
   // A downloaded build cannot carry a root-owned setuid helper, so the browser may have to run
   // without its sandbox. This is only used as a fallback after the sandboxed launch failed.
   if (noSandbox) args.push('--no-sandbox', '--disable-setuid-sandbox');

@@ -58,6 +58,17 @@ test('extension debugging is enabled only when extensions are loaded', () => {
   assert.ok(withExtensions.includes('--enable-unsafe-extension-debugging'));
 });
 
+test('WebGL falls back to SwiftShader only on GPU-less Linux hosts', () => {
+  const gpuLess = buildArgs({ profileDir: '/data/p_1', debugPort: 9222, platform: 'linux', hasGpu: false });
+  assert.ok(gpuLess.includes('--enable-unsafe-swiftshader'));
+  assert.ok(gpuLess.includes('--use-gl=angle'));
+  assert.ok(gpuLess.includes('--use-angle=swiftshader-webgl'));
+
+  const withGpu = buildArgs({ profileDir: '/data/p_1', debugPort: 9222, platform: 'linux', hasGpu: true });
+  assert.ok(withGpu.includes('--enable-unsafe-swiftshader'));
+  assert.ok(!withGpu.some((arg) => arg.startsWith('--use-angle')));
+});
+
 test('profiles open maximized to the display, not in fullscreen mode', () => {
   const args = buildArgs({ profileDir: '/data/p_1', debugPort: 9222 });
   assert.ok(args.includes('--start-maximized'));

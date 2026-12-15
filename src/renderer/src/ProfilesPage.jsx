@@ -141,7 +141,7 @@ export default function ProfilesPage({ profiles, loading, density = 'middle', ap
   const exportProfiles = async (ids) => {
     try {
       const result = await api.exportProfiles(ids);
-      if (!result.canceled) message.success(`${result.count} profile(s) exported`);
+      if (!result.canceled) message.success(`${result.count} profile(s) exported (secrets removed)`);
     } catch (err) {
       message.error(errorText(err));
     }

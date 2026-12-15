@@ -1,4 +1,4 @@
-const REPO = 'ppouria/morph-browser';
+const REPO = 'parhamgame13-code/Night_browser';
 const LATEST_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
 
 function versionParts(version) {

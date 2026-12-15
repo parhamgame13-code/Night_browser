@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
-  App as AntApp, Button, Card, Col, Descriptions, Divider, Input, Popconfirm, Progress, Row, Segmented, Select, Space, Switch, Tag, Typography,
+  Alert, App as AntApp, Button, Card, Col, Descriptions, Divider, Input, Popconfirm, Progress, Row, Segmented, Select, Space, Switch, Tag, Typography,
 } from 'antd';
 import {
   ApiOutlined, BgColorsOutlined, ChromeOutlined, CloudDownloadOutlined, DeleteOutlined, DesktopOutlined,
   FolderOpenOutlined, GithubOutlined, IdcardOutlined, InfoCircleOutlined, ReloadOutlined,
-  RocketOutlined, ToolOutlined,
+  RocketOutlined, SafetyCertificateOutlined, ToolOutlined,
 } from '@ant-design/icons';
 import api from './api';
 import { countryFlag, versionLabel } from './format';
@@ -133,6 +133,100 @@ function AppProxyCard({ settings, patch, notify }) {
         {stored.enabled && !stored.proxy && (
           <Text type="warning" style={{ fontSize: 12 }}>Save a proxy before enabling it.</Text>
         )}
+      </Space>
+    </Card>
+  );
+}
+
+function TrustedCasCard({ notify }) {
+  const [cas, setCas] = useState([]);
+  const [pem, setPem] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => setCas(await api.listTrustedCas());
+  useEffect(() => { load().catch(() => {}); }, []);
+
+  const add = async (text) => {
+    setBusy(true);
+    try {
+      setCas(await api.addTrustedCa(text));
+      setPem('');
+      notify.success('Trusted CA added — it applies to Chromium profiles on their next launch');
+    } catch (err) {
+      notify.error(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (ca) => {
+    try {
+      setCas(await api.removeTrustedCa(ca.fingerprint256));
+      notify.success('Trusted CA removed');
+    } catch (err) {
+      notify.error(err.message);
+    }
+  };
+
+  const importFile = async (event) => {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    add(await file.text());
+  };
+
+  return (
+    <Card title={<Space size={8}><SafetyCertificateOutlined />Trusted CAs</Space>} size="small">
+      <Space direction="vertical" size={8} style={{ width: '100%' }}>
+        <Alert
+          type="warning"
+          showIcon
+          message="A trusted CA can impersonate any site"
+          description={(
+            'Only add a CA you control or your network operator gave you (for example a corporate '
+            + 'or sandbox TLS-intercepting proxy). Chromium profiles will accept certificates signed '
+            + 'by exactly these CAs; every other certificate error still blocks the page. '
+            + 'Firefox profiles use their own trust store and are not covered.'
+          )}
+        />
+        {cas.length === 0 && <Text type="secondary" style={{ fontSize: 12 }}>No trusted CAs. Profiles use the browser default trust only.</Text>}
+        {cas.map((ca) => (
+          <div key={ca.fingerprint256}>
+            <Space wrap size={6}>
+              <Text strong style={{ fontSize: 12 }}>{ca.subject}</Text>
+              <Tag bordered={false}>{ca.source === 'env' ? 'from environment' : 'added here'}</Tag>
+              {ca.source === 'stored' && (
+                <Popconfirm
+                  title="Remove this trusted CA?"
+                  description="Profiles stop trusting it on their next launch."
+                  okText="Remove"
+                  okButtonProps={{ danger: true }}
+                  onConfirm={() => remove(ca)}
+                >
+                  <Button size="small" type="text" danger icon={<DeleteOutlined />} />
+                </Popconfirm>
+              )}
+            </Space>
+            <Text type="secondary" style={{ display: 'block', fontSize: 11, wordBreak: 'break-all' }}>
+              SHA-256 {ca.fingerprint256}
+              {ca.notAfter ? ` · expires ${String(ca.notAfter).slice(0, 10)}` : ''}
+            </Text>
+          </div>
+        ))}
+        <Input.TextArea
+          value={pem}
+          onChange={(event) => setPem(event.target.value)}
+          placeholder="Paste a CA certificate (-----BEGIN CERTIFICATE----- …)"
+          autoSize={{ minRows: 3, maxRows: 6 }}
+          style={{ fontFamily: 'monospace', fontSize: 11 }}
+        />
+        <Space wrap>
+          <Button type="primary" loading={busy} disabled={!pem.trim()} onClick={() => add(pem)}>Add CA</Button>
+          <label>
+            <Button loading={busy}>Import PEM file</Button>
+            <input type="file" accept=".pem,.crt,.cer" style={{ display: 'none' }} onChange={importFile} />
+          </label>
+        </Space>
       </Space>
     </Card>
   );
@@ -277,7 +371,9 @@ export default function SettingsPage({ settings, kernels = [], update, themeMode
               </Space>
               <Text type="secondary" style={{ fontSize: 12 }}>
                 When a proxy has a country, the profile uses that country's timezone, language and
-                geolocation. Custom values still win. Turn this off to keep the system values.
+                geolocation. The profile proxy wins when one is set; otherwise the app proxy is
+                the exit. “No proxy” profiles never align. Custom values still win. Turn this off
+                to keep the system values.
               </Text>
             </Space>
           </Card>
@@ -285,6 +381,10 @@ export default function SettingsPage({ settings, kernels = [], update, themeMode
 
         <div className="settings-card">
           <AppProxyCard settings={settings} patch={patch} notify={notify} />
+        </div>
+
+        <div className="settings-card">
+          <TrustedCasCard notify={notify} />
         </div>
 
 
@@ -445,7 +545,7 @@ export default function SettingsPage({ settings, kernels = [], update, themeMode
                   </Button>
                 )}
                 {update && update.status === 'available' && (update.dev || update.supported === false) && (
-                  <Button onClick={() => api.openExternal('https://github.com/ppouria/morph-browser/releases/latest').catch((err) => notify.error(err.message))}>
+                  <Button onClick={() => api.openExternal('https://github.com/parhamgame13-code/Night_browser/releases/latest').catch((err) => notify.error(err.message))}>
                     Open release
                   </Button>
                 )}
@@ -590,17 +690,18 @@ export default function SettingsPage({ settings, kernels = [], update, themeMode
                 MIT
               </Button>
             </Descriptions.Item>
-            <Descriptions.Item label="Copyright">© 2026 ppouria</Descriptions.Item>
+            <Descriptions.Item label="Copyright">© 2026 ppouria · fork by parhamgame13-code</Descriptions.Item>
           </Descriptions>
           <Divider style={{ margin: '10px 0' }} />
-          <Button icon={<GithubOutlined />} onClick={() => api.openExternal('https://github.com/ppouria/morph-browser').catch(() => {})}>
+          <Button icon={<GithubOutlined />} onClick={() => api.openExternal('https://github.com/parhamgame13-code/Night_browser').catch(() => {})}>
             Project on GitHub
           </Button>
           <Divider style={{ margin: '10px 0' }} />
           <Text type="secondary" style={{ fontSize: 12 }}>
             Profiles, proxies and settings live in <Text code>store.json</Text>; each profile keeps its
-            browser data in <Text code>profiles/&lt;id&gt;</Text>. Proxy passwords are stored in plain text
-            for now.
+            browser data in <Text code>profiles/&lt;id&gt;</Text>. Secret fields (proxy passwords,
+            2FA secret, tokens, imported cookies) are encrypted at rest; profile exports never
+            contain them.
           </Text>
         </Card>
       </div>

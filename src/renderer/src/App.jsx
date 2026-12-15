@@ -281,7 +281,7 @@ function Shell() {
             <button
               type="button"
               className="side-item side-github"
-              onClick={() => api.openExternal('https://github.com/ppouria/morph-browser').catch(() => {})}
+              onClick={() => api.openExternal('https://github.com/parhamgame13-code/Night_browser').catch(() => {})}
               title="Project on GitHub"
             >
               <span className="side-icon"><GithubOutlined /></span>
@@ -340,7 +340,7 @@ function Shell() {
                   action={(
                     <Space>
                       {update.status === 'available' && update.supported === false && (
-                        <Button size="small" type="primary" onClick={() => api.openExternal('https://github.com/ppouria/morph-browser/releases/latest').catch(() => {})}>
+                        <Button size="small" type="primary" onClick={() => api.openExternal('https://github.com/parhamgame13-code/Night_browser/releases/latest').catch(() => {})}>
                           Open release
                         </Button>
                       )}

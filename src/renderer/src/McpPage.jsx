@@ -27,7 +27,7 @@ const BROWSER_TOOLS = [
   ['browser_click', 'Click by CSS selector, text or coordinates'],
   ['browser_type', 'Fill an input or type with the keyboard'],
   ['browser_press', 'Press a key'],
-  ['browser_evaluate', 'Run JavaScript in the page'],
+  ['browser_evaluate', 'Run JavaScript in the page (opt-in, off by default)'],
   ['browser_tabs', 'List, open, select or close tabs'],
   ['browser_go_back / forward / reload', 'History and reload'],
   ['browser_wait', 'Wait up to 30 seconds'],
@@ -239,6 +239,26 @@ export default function McpPage({ settings, onSettings, notify }) {
                 <Button size="small" icon={<ReloadOutlined />} style={{ marginTop: 6 }} loading={busy} onClick={rotate}>
                   Regenerate token
                 </Button>
+              </div>
+
+              <div>
+                <Space size={8} align="center">
+                  <Switch
+                    size="small"
+                    checked={Boolean(mcp.allowEvaluate)}
+                    loading={busy}
+                    onChange={(checked) => patch(
+                      { mcp: { allowEvaluate: checked } },
+                      checked ? 'JavaScript evaluation enabled' : 'JavaScript evaluation disabled',
+                    )}
+                  />
+                  <Text style={{ fontSize: 12 }}>Allow JavaScript evaluation (browser_evaluate)</Text>
+                </Space>
+                <Text type="secondary" style={{ display: 'block', fontSize: 11, marginTop: 4 }}>
+                  Off by default. When on, the MCP client can run arbitrary JavaScript in a running
+                  profile — including reading session storage and acting as the logged-in account.
+                  Enable only for a client you fully trust.
+                </Text>
               </div>
 
               <Divider style={{ margin: '2px 0' }} />

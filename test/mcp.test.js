@@ -102,3 +102,83 @@ test('the MCP server can bind a non-loopback address', async (t) => {
   assert.ok(tools.tools.some((tool) => tool.name === 'list_profiles'));
   await client.close();
 });
+
+async function mcpClient(port, token) {
+  const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
+    requestInit: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const client = new Client({ name: 'test-client', version: '1.0.0' });
+  await client.connect(transport);
+  return client;
+}
+
+function mcpService(store, dir) {
+  return createMcpService({
+    version: 'test',
+    getStore: () => store,
+    launchProfile: async () => {},
+    stopProfile: async () => {},
+    running: new Map(),
+    view: (profile) => ({ ...profile, running: false, debugPort: null }),
+    profileDir: () => dir,
+    removeProfile: () => {},
+    notify: () => {},
+  });
+}
+
+test('MCP rejects a query-string token and hides browser_evaluate by default', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'morph-mcp-auth-'));
+  const store = createStore(dir);
+  const profile = store.saveProfile({
+    name: 'Auth profile',
+    proxy: { type: 'http', host: 'proxy.example', port: 8000, username: 'u', password: 'dummy-mcp-visible-password' },
+    totp: { secret: 'JBSWY3DPEHPK3PXP' },
+  });
+  const port = await freePort();
+  const service = mcpService(store, dir);
+  await service.applySettings({ enabled: true, port, token: 'test-token' });
+  t.after(async () => {
+    await service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  // ?token= must not authenticate, even with the right token.
+  const queryAuth = await fetch(`http://127.0.0.1:${port}/mcp?token=test-token`, { method: 'GET' });
+  assert.equal(queryAuth.status, 401);
+  const wrongBearer = await fetch(`http://127.0.0.1:${port}/mcp`, {
+    method: 'GET',
+    headers: { Authorization: 'Bearer wrong-token' },
+  });
+  assert.equal(wrongBearer.status, 401);
+
+  const client = await mcpClient(port, 'test-token');
+  const names = (await client.listTools()).tools.map((tool) => tool.name);
+  assert.ok(!names.includes('browser_evaluate'), 'browser_evaluate must be opt-in');
+
+  // Stored secrets are never returned to the MCP client.
+  const listed = JSON.parse((await client.callTool({ name: 'list_profiles', arguments: {} })).content[0].text);
+  assert.equal(listed.profiles[0].proxy.password, '');
+  assert.equal(listed.profiles[0].proxy.hasPassword, true);
+  const got = JSON.parse((await client.callTool({
+    name: 'get_profile', arguments: { profile_id: profile.id },
+  })).content[0].text);
+  assert.ok(!JSON.stringify(got).includes('dummy-mcp-visible-password'));
+  assert.ok(!JSON.stringify(got).includes('JBSWY3DPEHPK3PXP'));
+  await client.close();
+});
+
+test('MCP exposes browser_evaluate only when allowEvaluate is opted in', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'morph-mcp-eval-'));
+  const store = createStore(dir);
+  const port = await freePort();
+  const service = mcpService(store, dir);
+  await service.applySettings({ enabled: true, port, token: 'test-token', allowEvaluate: true });
+  t.after(async () => {
+    await service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const client = await mcpClient(port, 'test-token');
+  const names = (await client.listTools()).tools.map((tool) => tool.name);
+  assert.ok(names.includes('browser_evaluate'));
+  await client.close();
+});

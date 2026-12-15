@@ -1,7 +1,15 @@
 {
   "name": "morph-browser",
   "version": "1.9.0",
-  "description": "Morph Browser — run isolated browser profiles with their own data, proxy and fingerprint",
+  "description": "Morph Browser — isolated browser profiles with their own data, proxy and fingerprint, plus a local MCP server (hardened fork of ppouria/morph-browser)",
+  "homepage": "https://github.com/parhamgame13-code/Night_browser",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/parhamgame13-code/Night_browser.git"
+  },
+  "bugs": {
+    "url": "https://github.com/parhamgame13-code/Night_browser/issues"
+  },
   "private": true,
   "main": "src/main.js",
   "scripts": {
@@ -83,8 +91,8 @@
     "icon": "build/icon.png",
     "publish": {
       "provider": "github",
-      "owner": "ppouria",
-      "repo": "morph-browser"
+      "owner": "parhamgame13-code",
+      "repo": "Night_browser"
     },
     "extraResources": [
       {
@@ -116,6 +124,12 @@
     "name": "ppouria",
     "email": "ppouria@users.noreply.github.com"
   },
+  "contributors": [
+    {
+      "name": "parhamgame13-code",
+      "url": "https://github.com/parhamgame13-code"
+    }
+  ],
   "desktopName": "morph-browser.desktop",
   "license": "MIT"
 }

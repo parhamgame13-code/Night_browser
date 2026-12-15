@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 // every lookup the process makes.
 dns.setDefaultResultOrder('ipv4first');
 const { spawn, execFile } = require('node:child_process');
-const { app, BrowserWindow, dialog, ipcMain, screen, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, safeStorage, screen, shell } = require('electron');
 const { createStore, normalizeProxy } = require('./store');
 const { findChromium, detectBrowserMajor, launch, stop, resolveMacBundle } = require('./chromium');
 const { startRelay, checkProxy, probeProxy, lookupGeo, lookupProxyLocation } = require('./proxy');
@@ -25,6 +25,8 @@ const { applyAutoStart } = require('./autostart');
 const { detectExecutable } = require('./system-kernel');
 const { writePrefs: writeFirefoxPrefs, buildArgs: buildFirefoxArgs, firefoxUserAgent } = require('./firefox');
 const { setCookies: setBidiCookies } = require('./bidi');
+const { planGeo } = require('./geo');
+const { parseTrustedCas, spkiFlag, publicView: trustedCaView } = require('./trusted-ca');
 
 // The app was called Browser Manager before the rename; profile data moves with it so existing
 // profiles keep working instead of starting from an empty store.
@@ -98,8 +100,6 @@ function ensureDevDesktopEntry() {
 }
 
 const VENDOR_DIR = path.join(__dirname, '..', 'vendor', 'chromium');
-// Systems where the Google Chrome kernel downloads a build per version.
-const CHROME_DOWNLOADS = process.arch === 'x64' && ['linux', 'win32'].includes(process.platform);
 const running = new Map(); // profile id -> { child, relay, cdp, debugPort, executable }
 
 const pendingUsage = new Map(); // profile id -> bytes waiting for the next store flush
@@ -243,16 +243,34 @@ function seedFor(profile) {
   return hash >>> 0;
 }
 
-function needsGeo(profile) {
-  const { timezone, language, location } = profile.fingerprint;
-  return [timezone.mode, language.mode, location.mode].includes('ip');
+// Trusted CAs from the environment (headless/VM operation): read once at startup, never
+// persisted. Stored CAs come from Settings. Both are explicit opt-ins; see trusted-ca.js.
+let envTrustedCas = [];
+function loadEnvTrustedCas() {
+  const file = process.env.MORPH_TRUSTED_CA_FILE;
+  if (!file) return;
+  try {
+    envTrustedCas = parseTrustedCas(fs.readFileSync(file, 'utf8'));
+    for (const ca of envTrustedCas) {
+      console.log(`trusted CA (env): ${ca.subject} [${ca.fingerprint256}]`);
+    }
+  } catch (err) {
+    console.error(`MORPH_TRUSTED_CA_FILE: ${err.message}`);
+    envTrustedCas = [];
+  }
 }
 
-// When the app could derive a country from the proxy, "Real" fields can follow it too. Custom
-// values always win, and the setting turns the automatic alignment off.
-function usesAutoGeo(profile) {
-  const { timezone, language, location } = profile.fingerprint;
-  return [timezone.mode, language.mode, location.mode].includes('real');
+function trustedCas() {
+  const stored = store ? store.listTrustedCas() : [];
+  const byFingerprint = new Map();
+  for (const ca of stored) byFingerprint.set(ca.fingerprint256, { ...ca, source: 'stored' });
+  for (const ca of envTrustedCas) byFingerprint.set(ca.fingerprint256, { ...ca, source: 'env' });
+  return [...byFingerprint.values()];
+}
+
+// Chromium-only: Firefox keeps its own trust store and does not get this flag.
+function trustedCaFlag() {
+  return spkiFlag(trustedCas());
 }
 
 // The change-IP URL is called before each launch, which is how rotating proxy services swap the exit IP.
@@ -446,6 +464,22 @@ function appProxy() {
   return setting && setting.enabled && setting.proxy ? setting.proxy : null;
 }
 
+// The app proxy gets the same saved-location treatment as profile proxies: when a geo lookup
+// through it succeeds and no country is recorded yet, remember it so a later launch can still
+// align (country-level) when the IP providers are blocked.
+function rememberAppProxyCountry(geo) {
+  try {
+    const setting = store.getSettings().upstreamProxy;
+    if (!setting || !setting.proxy || (setting.proxy.location && setting.proxy.location.countryCode)) return;
+    if (!geo || !geo.countryCode) return;
+    store.setSettings({
+      upstreamProxy: { proxy: { ...setting.proxy, location: { countryCode: geo.countryCode, checkedAt: Date.now() } } },
+    });
+  } catch (err) {
+    console.error('app proxy location:', err.message);
+  }
+}
+
 // When a profile has a fallback configured, look at the primary proxy first. A dead proxy would
 // otherwise leave the browser without a connection.
 async function chooseProxy(profile, upstream = null) {
@@ -475,12 +509,17 @@ async function chooseProxy(profile, upstream = null) {
 // profile preference. The process is treated like Chromium once it is running.
 async function launchFirefoxProfile(id, profile, executable, proxy, uaVersion = null, upstream = null) {
   const kernel = 'firefox';
-  const autoGeo = store.getSettings().autoMatchGeo !== false
-    && Boolean(proxy || upstream)
-    && usesAutoGeo(profile);
-  const geo = (needsGeo(profile) || autoGeo) && (proxy || upstream)
-    ? await lookupGeo(proxy || upstream, { upstream: proxy ? upstream : null })
+  const plan = planGeo({
+    profile,
+    chosenProxy: proxy,
+    upstream,
+    autoMatchGeo: store.getSettings().autoMatchGeo,
+  });
+  const geo = plan.shouldLookup
+    ? await lookupGeo(plan.exitProxy, { upstream: plan.lookupUpstream })
     : null;
+  if (!proxy && upstream) rememberAppProxyCountry(geo);
+  const autoGeo = plan.autoGeo;
   const versions = await kernels.listVersions('firefox').catch(() => []);
   const version = uaVersion || profile.browserVersion || versions[0] || '128.0';
   const resolved = resolveFingerprint(profile.fingerprint, { os: profile.os, major: version, geo, autoGeo });
@@ -603,8 +642,8 @@ async function launchProfile(id) {
     if (native && !profile.browserVersion) throw new Error('Pick a fingerprint build for this profile first.');
     let executable = customPath;
     if (!executable) {
-      if (kernel === 'chrome' && !CHROME_DOWNLOADS) {
-        // Google publishes per-version Chrome builds for Linux and Windows only; macOS uses the installed app.
+      if (kernel === 'chrome' && process.platform !== 'linux') {
+        // Google publishes Chrome builds for Linux only; other systems use the installed app.
         executable = findChromium({ configuredPath: store.getSettings().chromiumPath, vendorDir: VENDOR_DIR });
       } else if (kernel === 'chrome') {
         executable = profile.browserVersion
@@ -631,19 +670,26 @@ async function launchProfile(id) {
     if (profile.changeIpUrl && chosen.proxy && !chosen.fallback) await callChangeIp(profile.changeIpUrl);
 
     // "Based on IP" needs the exit IP's timezone and country; a failed lookup falls back to the
-    // real system values instead of blocking the launch.
-    const exitProxy = chosen.proxy || upstream;
-    const autoGeo = store.getSettings().autoMatchGeo !== false && Boolean(exitProxy) && usesAutoGeo(profile);
-    const geo = (needsGeo(profile) || autoGeo) && exitProxy
-      ? await lookupGeo(exitProxy, { upstream: chosen.proxy ? upstream : null })
+    // real system values instead of blocking the launch. The exit is the profile proxy when one
+    // is set, otherwise the app proxy; "No proxy" profiles align to neither (see geo.js).
+    const plan = planGeo({
+      profile,
+      chosenProxy: chosen.proxy,
+      upstream,
+      autoMatchGeo: store.getSettings().autoMatchGeo,
+    });
+    const geo = plan.shouldLookup
+      ? await lookupGeo(plan.exitProxy, { upstream: plan.lookupUpstream })
       : null;
+    if (!chosen.proxy && upstream) rememberAppProxyCountry(geo);
+    const autoGeo = plan.autoGeo;
 
-    // A Chrome install on macOS is not a downloaded build, so the stored version can be
+    // A Chrome install on macOS/Windows is not a downloaded build, so the stored version can be
     // stale or absent; the binary's real major is the only safe one there.
     const detectedMajor = await detectBrowserMajor(executable);
     const useStoredVersion = Boolean(profile.browserVersion)
       && profile.browserVersion !== 'latest'
-      && !(kernel === 'chrome' && !CHROME_DOWNLOADS);
+      && !(kernel === 'chrome' && process.platform !== 'linux');
     const effectiveVersion = useStoredVersion ? profile.browserVersion : detectedMajor;
 
     const resolved = resolveFingerprint(profile.fingerprint, {
@@ -734,6 +780,8 @@ async function launchProfile(id) {
         ...(resolved.mobile ? ['--touch-events=enabled'] : []),
         ...kernelFlags,
         ...classFlags,
+        // Explicit opt-in trusted CAs only; trusts exactly those issuer keys, nothing else.
+        ...(trustedCaFlag() ? [trustedCaFlag()] : []),
         ...splitLaunchArgs(profile.launchArgs),
       ],
       extensionDebugging: extensions.length > 0,
@@ -1071,9 +1119,8 @@ function setupIpc() {
     const installedList = kernels.listInstalled(kernel);
     const installed = new Set(installedList);
     for (const version of installedList) installed.add(version.split('.')[0]);
-    // Linux shows the fixed major list; Windows shows the majors Google's update server still serves.
     const majors = kernel === 'chrome'
-      ? (!CHROME_DOWNLOADS ? [] : process.platform === 'linux' ? MAJOR_OPTIONS : await kernels.listVersions('chrome').catch(() => []))
+      ? (process.platform === 'linux' && process.arch === 'x64' ? MAJOR_OPTIONS : [])
       : await kernels.listVersions(kernel).catch(() => []);
     return majors.map((major) => ({ major, installed: installed.has(major) }));
   });
@@ -1130,13 +1177,32 @@ function setupIpc() {
     return { ...exit, location };
   });
 
+  // The renderer never needs a trusted CA's PEM, only its identity.
+  const settingsView = (settings) => ({
+    ...settings,
+    trustedCas: (settings.trustedCas || []).map((ca) => trustedCaView(ca, 'stored')),
+  });
+
   ipcMain.handle('settings:get', () => {
     const settings = store.getSettings();
     const detected = findChromium({ configuredPath: settings.chromiumPath, vendorDir: VENDOR_DIR });
-    return { ...settings, detected, dataDir: app.getPath('userData') };
+    return { ...settingsView(settings), detected, dataDir: app.getPath('userData') };
   });
   ipcMain.handle('settings:set', async (_e, patch) => {
-    const settings = store.setSettings(patch);
+    // Trusted CAs change only through the dedicated handlers below.
+    const cleanPatch = { ...patch };
+    delete cleanPatch.trustedCas;
+    let settings = store.setSettings(cleanPatch);
+    if (cleanPatch.upstreamProxy && cleanPatch.upstreamProxy.proxy && settings.upstreamProxy.proxy) {
+      // Record the app proxy's exit country like a saved proxy's, so geo alignment has the
+      // country fallback even before the first launch lookup. Best effort: a failed lookup
+      // keeps the previously recorded country for the same endpoint.
+      const proxy = settings.upstreamProxy.proxy;
+      const location = await lookupProxyLocation(proxy, { timeoutMs: 8000 }).catch(() => null);
+      if (location) {
+        settings = store.setSettings({ upstreamProxy: { proxy: { ...proxy, location } } });
+      }
+    }
     if ('launchOnBoot' in patch) {
       try {
         applyAutoStart({ enabled: Boolean(settings.launchOnBoot), app, isPackaged: app.isPackaged });
@@ -1146,7 +1212,20 @@ function setupIpc() {
     }
     if ('updates' in patch && updater) updater.applySettings(settings);
     if ('mcp' in patch && mcpService) await mcpService.applySettings(settings);
-    return settings;
+    return settingsView(settings);
+  });
+
+  // Trusted CAs: GUI only, deliberately not exposed through MCP (see trusted-ca.js).
+  ipcMain.handle('trusted-ca:list', () => trustedCas().map((ca) => trustedCaView(ca, ca.source)));
+  ipcMain.handle('trusted-ca:add', (_e, pemText) => {
+    store.addTrustedCas(String(pemText || ''));
+    notify();
+    return trustedCas().map((ca) => trustedCaView(ca, ca.source));
+  });
+  ipcMain.handle('trusted-ca:remove', (_e, fingerprint256) => {
+    store.removeTrustedCa(String(fingerprint256 || ''));
+    notify();
+    return trustedCas().map((ca) => trustedCaView(ca, ca.source));
   });
   ipcMain.handle('mcp:status', () => (mcpService ? mcpService.getStatus() : null));
   ipcMain.handle('mcp:network', () => {
@@ -1169,7 +1248,7 @@ function setupIpc() {
     const settings = store.resetSettings();
     if (mcpService) await mcpService.applySettings(settings);
     notify();
-    return settings;
+    return settingsView(settings);
   });
   ipcMain.handle('app:info', () => ({
     version: app.getVersion(),
@@ -1189,6 +1268,7 @@ function setupIpc() {
     // Only the project page can be opened, so a compromised page cannot launch arbitrary URLs.
     const target = String(url || '');
     const allowed = [
+      'https://github.com/parhamgame13-code/Night_browser',
       'https://github.com/ppouria/morph-browser',
       'https://opensource.org/license/mit',
     ];
@@ -1302,7 +1382,10 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     ensureDevDesktopEntry();
-    store = createStore(app.getPath('userData'));
+    // safeStorage (OS keychain) encrypts the secret fields in store.json when available;
+    // the store falls back to an AES-256-GCM key file otherwise (see src/secrets.js).
+    store = createStore(app.getPath('userData'), { safeStorage });
+    loadEnvTrustedCas();
     seedBuiltinExtensions();
     const storedMcp = store.getSettings().mcp;
     if (storedMcp && storedMcp.enabled && !storedMcp.token) {
@@ -1366,9 +1449,6 @@ if (!app.requestSingleInstanceLock()) {
     });
     setupIpc();
     createWindow();
-    // On Windows the Chrome version list takes one update-server request per major, so it is
-    // fetched in the background now and the profile dialog finds it ready.
-    if (CHROME_DOWNLOADS && process.platform === 'win32') kernels.listVersions('chrome').catch(() => {});
     if (store.getSettings().updates?.checkOnLaunch !== false) {
       setTimeout(() => updater.check(), 4000);
     }
