@@ -21,7 +21,7 @@ function freePort() {
 }
 
 test('the MCP endpoint exposes profile tools and rejects a missing token', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'morph-mcp-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'night-mcp-'));
   const store = createStore(dir);
   store.saveProfile({ name: 'MCP profile', kernel: 'chrome', os: 'windows', noProxy: true });
   const port = await freePort();
@@ -63,7 +63,7 @@ test('the MCP endpoint exposes profile tools and rejects a missing token', async
 });
 
 test('the MCP server can bind a non-loopback address', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'morph-mcp-net-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'night-mcp-net-'));
   const store = createStore(dir);
   const port = await freePort();
   const service = createMcpService({
@@ -127,7 +127,7 @@ function mcpService(store, dir) {
 }
 
 test('MCP rejects a query-string token and hides browser_evaluate by default', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'morph-mcp-auth-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'night-mcp-auth-'));
   const store = createStore(dir);
   const profile = store.saveProfile({
     name: 'Auth profile',
@@ -168,7 +168,7 @@ test('MCP rejects a query-string token and hides browser_evaluate by default', a
 });
 
 test('MCP exposes browser_evaluate only when allowEvaluate is opted in', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'morph-mcp-eval-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'night-mcp-eval-'));
   const store = createStore(dir);
   const port = await freePort();
   const service = mcpService(store, dir);

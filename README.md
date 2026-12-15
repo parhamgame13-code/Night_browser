@@ -1,12 +1,13 @@
-# Morph Browser
+# Night Browser 🌙
 
-Morph Browser runs several isolated browser profiles on one computer. Each profile keeps its own
+**Night Browser** is part of the **NightNote** family. It runs several isolated browser profiles on one computer. Each profile keeps its own
 cookies, storage, cache, proxy and fingerprint, so accounts do not share a session. Everything stays
 on the local machine: there is no account, no cloud sync and no team service. An optional local
 [MCP](https://modelcontextprotocol.io) server lets an AI agent drive the profiles.
 
-> **About this fork.** This is a fork of [ppouria/morph-browser](https://github.com/ppouria/morph-browser)
-> (MIT, © 2026 ppouria), based on upstream v1.8.0 and maintained at
+> **About this fork.** Night Browser is a fork of [ppouria/morph-browser](https://github.com/ppouria/morph-browser)
+> (MIT, © 2026 ppouria), based on upstream v1.8.0 and maintained by
+> [parhamgame13-code](https://github.com/parhamgame13-code) at
 > [parhamgame13-code/Night_browser](https://github.com/parhamgame13-code/Night_browser). Upstream
 > deserves the credit for the app itself; this fork adds a security-hardening and consistency pass:
 >
@@ -16,7 +17,7 @@ on the local machine: there is no account, no cloud sync and no team service. An
 > - **Redacted profile exports** — exported JSON never contains secrets.
 > - **MCP hardening** — Bearer-header auth only (no `?token=`), `browser_evaluate` opt-in and off
 >   by default, profile tools never return stored secrets.
-> - **Trusted-CA opt-in** for TLS-intercepting networks (Settings or `MORPH_TRUSTED_CA_FILE`),
+> - **Trusted-CA opt-in** for TLS-intercepting networks (Settings or `NIGHT_TRUSTED_CA_FILE`),
 >   pinned by SPKI hash, with a clear man-in-the-middle warning. Never exposed through MCP.
 > - **App-proxy geo alignment** — timezone/language/location follow the app proxy's exit when a
 >   profile has no proxy of its own, plus a fix for geo lookups breaking on machines that set
@@ -24,8 +25,26 @@ on the local machine: there is no account, no cloud sync and no team service. An
 > - **Consistency fixes** — WebGL works on GPU-less Linux hosts (SwiftShader fallback) instead of
 >   being disabled, and `browser_screenshot` falls back to a raw CDP capture instead of timing out.
 >
+> - **NightNote rebrand** — the app is Night Browser (window, installer, MCP server name,
+>   built-in extensions, data folder), with automatic migration of Morph Browser data and
+>   legacy aliases kept where scripts may rely on them.
+>
 > See [CHANGELOG.md](CHANGELOG.md) for the full list. Everything else below describes the app as a
 > whole, upstream features included.
+
+## Download
+
+Grab the latest build from
+[GitHub Releases](https://github.com/parhamgame13-code/Night_browser/releases):
+
+- **Windows:** `night-browser-<version>-windows-setup.exe` (installer, auto-updates) or
+  `night-browser-<version>-windows-portable.exe` (no install, no auto-update).
+- **Linux:** `night-browser-<version>-linux-*.AppImage` (auto-updates) or the `.deb` package.
+- **macOS:** `night-browser-<version>-macos-arm64.dmg` / `-macos-x64.dmg`. Builds are unsigned,
+  so the first launch may need "Open Anyway" in System Settings.
+
+Profile data is kept on update and uninstall, and data from Morph Browser installs migrates
+automatically (see [Data location](#data-location)).
 
 ## Quick start
 
@@ -42,8 +61,8 @@ npm test           # full test suite
 Create a profile, optionally give it a proxy, and launch it. The first tab is a connection check
 page showing the exit IP, location, timezone/language the page sees, WebRTC status and which
 services are reachable — verify a profile there before trusting it with an important account.
-Prebuilt installers are attached to GitHub releases when published; see
-[Build installers](#build-installers) to build your own.
+Prebuilt installers are attached to [GitHub releases](https://github.com/parhamgame13-code/Night_browser/releases);
+see [Download](#download) below, or [Build installers](#build-installers) to build your own.
 
 ## Profiles
 
@@ -112,9 +131,9 @@ Prebuilt installers are attached to GitHub releases when published; see
   into every Chromium profile before its first page, through the DevTools Extensions domain. This is
   required because Google Chrome 137+ ignores the old `--load-extension` switch.
 - Two built-in extensions are included and enabled by default:
-  - **Morph Traffic Saver** blocks common ad and tracker domains, pauses autoplay until the user
+  - **Night Traffic Saver** blocks common ad and tracker domains, pauses autoplay until the user
     interacts, pauses media in hidden tabs, and removes speculative prefetch/prerender requests.
-  - **Morph Tab Snoozer** discards inactive background tabs after 20 minutes.
+  - **Night Tab Snoozer** discards inactive background tabs after 20 minutes.
 - Add any unpacked extension folder from the tab. Built-ins can be disabled but not deleted; local
   extensions can be removed. Firefox profiles do not use this manager.
 - Chromium launches also disable background networking, component updates, sync, metrics, crash
@@ -146,7 +165,7 @@ Client config (the MCP tab generates this with your real token filled in):
 ```json
 {
   "mcpServers": {
-    "morph-browser": {
+    "night-browser": {
       "url": "http://127.0.0.1:19777/mcp",
       "headers": { "Authorization": "Bearer <token from the MCP tab>" }
     }
@@ -159,7 +178,7 @@ For stdio-only clients:
 ```json
 {
   "mcpServers": {
-    "morph-browser": {
+    "night-browser": {
       "command": "npx",
       "args": ["-y", "mcp-remote", "http://127.0.0.1:19777/mcp",
                "--header", "Authorization: Bearer <token from the MCP tab>"]
@@ -230,8 +249,9 @@ unless you toggle it on. Trusted-CA management is intentionally not an MCP tool.
 - **Warning:** a trusted CA can impersonate any site. Only add a CA you control or your network
   operator gave you, and check the SHA-256 fingerprint shown in Settings against the one they
   published. Non-CA, expired or unparseable certificates are rejected.
-- For headless operation, `MORPH_TRUSTED_CA_FILE=/path/to/ca.pem` adds CAs from a PEM file at
-  startup without persisting them; they are listed in Settings as "from environment" and cannot be
+- For headless operation, `NIGHT_TRUSTED_CA_FILE=/path/to/ca.pem` adds CAs from a PEM file at
+  startup without persisting them (the pre-rebrand name `MORPH_TRUSTED_CA_FILE` is still
+  accepted as a legacy alias); they are listed in Settings as "from environment" and cannot be
   removed there.
 - Adding a CA is deliberately GUI/env only — it is not exposed through MCP, so an agent cannot
   silently arrange a man-in-the-middle for the profiles it controls.
@@ -296,9 +316,14 @@ The GitHub Actions workflow builds Windows (installer and portable), macOS (dmg 
 
 ## Data location
 
-- Linux: `~/.config/morph-browser`
-- Windows: `%APPDATA%\morph-browser`
-- macOS: `~/Library/Application Support/morph-browser`
+- Linux: `~/.config/night-browser`
+- Windows: `%APPDATA%\night-browser`
+- macOS: `~/Library/Application Support/night-browser`
+
+Upgrading from Morph Browser (or the older Browser Manager) migrates the existing
+`morph-browser` / `browser-manager` data folder to `night-browser` automatically on first
+launch, including profiles, settings, encrypted secrets and downloaded kernels. If a
+`night-browser` folder already exists it wins and the legacy folder is left untouched.
 
 `store.json` holds profiles, proxies, settings and any trusted CAs added in Settings (public
 certificates only). Browser data lives in `profiles/<id>`, downloaded builds in `browsers/`. Secret
@@ -313,7 +338,7 @@ not decrypt on another, so re-enter proxy passwords/2FA secrets after such a mov
 
 ## Detection risk
 
-Morph runs official Chromium-family desktop builds. A profile separates cookies, storage and cache,
+Night Browser runs official Chromium-family desktop builds. A profile separates cookies, storage and cache,
 and it changes many values a page can read: user agent, Client Hints, timezone, language, screen,
 WebGL strings, touch support, noise and the proxy. But the browser underneath is still a desktop
 Chromium binary, so there is no guarantee that a strict site will not notice something unusual or
@@ -345,7 +370,7 @@ service.
 
 - **Every HTTPS page shows a privacy/certificate error, but other apps work.** Your network likely
   re-signs TLS with a private CA that the OS trusts but Chromium profiles do not. Add that CA under
-  Settings → Trusted CAs (or `MORPH_TRUSTED_CA_FILE`); see [Trusted CAs](#trusted-cas). Do not use
+  Settings → Trusted CAs (or `NIGHT_TRUSTED_CA_FILE`); see [Trusted CAs](#trusted-cas). Do not use
   `--ignore-certificate-errors` — it trusts every certificate, not just your network's CA.
 - **Timezone/language stay on the host values despite a proxy.** Alignment needs a successful exit
   lookup or a saved proxy country. Check the proxy with the check button (which also records its

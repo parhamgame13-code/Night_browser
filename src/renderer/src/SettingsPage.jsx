@@ -356,7 +356,7 @@ export default function SettingsPage({ settings, kernels = [], update, themeMode
                   checked={Boolean(settings.launchOnBoot)}
                   onChange={(checked) => patch({ launchOnBoot: checked })}
                 />
-                <Text>Start Morph Browser when the system starts</Text>
+                <Text>Start Night Browser when the system starts</Text>
               </Space>
               <Text type="secondary" style={{ fontSize: 12 }}>
                 Adds the app to the login items of this system.
@@ -690,7 +690,7 @@ export default function SettingsPage({ settings, kernels = [], update, themeMode
                 MIT
               </Button>
             </Descriptions.Item>
-            <Descriptions.Item label="Copyright">© 2026 ppouria · fork by parhamgame13-code</Descriptions.Item>
+            <Descriptions.Item label="Copyright">Night Browser by parhamgame13-code (NightNote) · upstream © 2026 ppouria</Descriptions.Item>
           </Descriptions>
           <Divider style={{ margin: '10px 0' }} />
           <Button icon={<GithubOutlined />} onClick={() => api.openExternal('https://github.com/parhamgame13-code/Night_browser').catch(() => {})}>

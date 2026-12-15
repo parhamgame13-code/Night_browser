@@ -43,7 +43,7 @@ const DEFAULT_SETTINGS = {
     enabled: false,
     proxy: null,
   },
-  // Explicit opt-in only, added from Settings (or the MORPH_TRUSTED_CA_FILE env var, which is
+  // Explicit opt-in only, added from Settings (or the NIGHT_TRUSTED_CA_FILE env var, which is
   // never persisted). Each entry is a public CA certificate; see trusted-ca.js.
   trustedCas: [],
   defaults: {

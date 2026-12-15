@@ -110,7 +110,7 @@ export default function McpPage({ settings, onSettings, notify }) {
   const token = mcp.token || '';
   const config = JSON.stringify({
     mcpServers: {
-      'morph-browser': {
+      'night-browser': {
         url,
         headers: { Authorization: `Bearer ${token}` },
       },
@@ -119,7 +119,7 @@ export default function McpPage({ settings, onSettings, notify }) {
   const npx = platform === 'win32' ? 'npx.cmd' : 'npx';
   const stdioConfig = JSON.stringify({
     mcpServers: {
-      'morph-browser': {
+      'night-browser': {
         command: npx,
         args: ['-y', 'mcp-remote', url, '--header', `Authorization: Bearer ${token}`],
       },

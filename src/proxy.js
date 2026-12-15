@@ -15,7 +15,7 @@ async function startRelay(proxy, { onTraffic } = {}) {
   const upstream = upstreamUrl(proxy);
   // Explicit agents: with NODE_USE_ENV_PROXY=1 Node otherwise rewrites proxy-chain's forward
   // requests through the ambient http_proxy env var and throws on the Host header, which broke
-  // every plain-HTTP forward (geo lookups, proxy checks) on machines that set that env. Morph
+  // every plain-HTTP forward (geo lookups, proxy checks) on machines that set that env. Night Browser
   // routes through its own configured proxies only; the ambient env must not interfere.
   const httpAgent = new http.Agent();
   const httpsAgent = new https.Agent();

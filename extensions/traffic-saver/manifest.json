@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Morph Traffic Saver",
+  "name": "Night Traffic Saver",
   "version": "1.0.0",
   "description": "Blocks ad and tracker requests, pauses autoplay and stops background media to reduce proxy usage.",
   "minimum_chrome_version": "111",

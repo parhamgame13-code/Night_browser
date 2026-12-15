@@ -7,7 +7,7 @@ const { createSecretBox, isEncrypted } = require('../src/secrets');
 const { createStore } = require('../src/store');
 
 function tmpDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'morph-secrets-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'night-secrets-'));
 }
 
 const DUMMY = {

@@ -28,46 +28,17 @@ const { setCookies: setBidiCookies } = require('./bidi');
 const { planGeo } = require('./geo');
 const { parseTrustedCas, spkiFlag, publicView: trustedCaView } = require('./trusted-ca');
 
-// The app was called Browser Manager before the rename; profile data moves with it so existing
-// profiles keep working instead of starting from an empty store.
-const DATA_DIR_NAME = 'morph-browser';
-const LEGACY_DATA_DIR_NAME = 'browser-manager';
+const { resolveDataDir } = require('./data-dir');
 
 function useDataDir() {
-  const appData = app.getPath('appData');
-  const target = path.join(appData, DATA_DIR_NAME);
-  const legacy = path.join(appData, LEGACY_DATA_DIR_NAME);
-  if (!fs.existsSync(target) && fs.existsSync(legacy)) {
-    try {
-      fs.renameSync(legacy, target);
-    } catch {
-      fs.cpSync(legacy, target, { recursive: true });
-      fs.rmSync(legacy, { recursive: true, force: true });
-    }
-  }
-  // Downloaded kernels store an absolute path to their binary; the rename moved those folders.
-  const browsers = path.join(target, 'browsers');
-  if (fs.existsSync(browsers)) {
-    for (const kernel of fs.readdirSync(browsers)) {
-      const kernelDir = path.join(browsers, kernel);
-      if (!fs.statSync(kernelDir).isDirectory()) continue;
-      for (const version of fs.readdirSync(kernelDir)) {
-        const pointer = path.join(kernelDir, version, 'executable.txt');
-        if (!fs.existsSync(pointer)) continue;
-        const exe = fs.readFileSync(pointer, 'utf8');
-        if (exe.includes(legacy)) fs.writeFileSync(pointer, exe.split(legacy).join(target));
-      }
-    }
-  }
-
-  app.setPath('userData', target);
+  app.setPath('userData', resolveDataDir(app.getPath('appData')));
 }
 
-app.setName('Morph Browser');
-app.setDesktopName('morph-browser.desktop');
-if (process.platform === 'win32') app.setAppUserModelId('dev.morphbrowser.app');
+app.setName('Night Browser');
+app.setDesktopName('night-browser.desktop');
+if (process.platform === 'win32') app.setAppUserModelId('dev.nightbrowser.app');
 // Wayland and GNOME match a window to its desktop entry; this makes the dock show the app icon.
-app.commandLine.appendSwitch('class', 'morph-browser');
+app.commandLine.appendSwitch('class', 'night-browser');
 useDataDir();
 
 // In development the app runs from the checkout, so a desktop entry is written once to point the
@@ -82,17 +53,19 @@ function ensureDevDesktopEntry() {
     const content = [
       '[Desktop Entry]',
       'Type=Application',
-      'Name=Morph Browser',
-      'Comment=Multi-profile browser manager',
+      'Name=Night Browser',
+      'Comment=Night Browser — multi-profile browser manager (NightNote)',
       `Exec=${exec}`,
       `Icon=${icon}`,
       'Terminal=false',
       'Categories=Utility;',
-      'StartupWMClass=morph-browser',
+      'StartupWMClass=night-browser',
       '',
     ].join('\n');
     fs.mkdirSync(dir, { recursive: true });
-    const file = path.join(dir, 'morph-browser.desktop');
+    const file = path.join(dir, 'night-browser.desktop');
+    // Pre-rebrand dev entry; remove so the dock does not show a stale Morph Browser icon.
+    fs.rmSync(path.join(dir, 'morph-browser.desktop'), { force: true });
     if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== content) fs.writeFileSync(file, content);
   } catch (err) {
     console.error('desktop entry:', err.message);
@@ -247,7 +220,9 @@ function seedFor(profile) {
 // persisted. Stored CAs come from Settings. Both are explicit opt-ins; see trusted-ca.js.
 let envTrustedCas = [];
 function loadEnvTrustedCas() {
-  const file = process.env.MORPH_TRUSTED_CA_FILE;
+  // NIGHT_TRUSTED_CA_FILE is the current name; MORPH_TRUSTED_CA_FILE (pre-rebrand) still works.
+  const varName = process.env.NIGHT_TRUSTED_CA_FILE ? 'NIGHT_TRUSTED_CA_FILE' : 'MORPH_TRUSTED_CA_FILE';
+  const file = process.env[varName];
   if (!file) return;
   try {
     envTrustedCas = parseTrustedCas(fs.readFileSync(file, 'utf8'));
@@ -255,7 +230,7 @@ function loadEnvTrustedCas() {
       console.log(`trusted CA (env): ${ca.subject} [${ca.fingerprint256}]`);
     }
   } catch (err) {
-    console.error(`MORPH_TRUSTED_CA_FILE: ${err.message}`);
+    console.error(`${varName}: ${err.message}`);
     envTrustedCas = [];
   }
 }
@@ -340,7 +315,7 @@ function ensureProfileWindowIcon(profile, executable) {
   const source = path.join(__dirname, '..', 'build', 'badges', `${number}.png`);
   if (!fs.existsSync(source)) return null;
   try {
-    const cls = `morph-p${number}`;
+    const cls = `night-p${number}`;
     // An icon name in the hicolor theme is found by every desktop, unlike a path inside the app.
     const themeDir = path.join(app.getPath('home'), '.local', 'share', 'icons', 'hicolor', '256x256', 'apps');
     fs.mkdirSync(themeDir, { recursive: true });
@@ -353,7 +328,7 @@ function ensureProfileWindowIcon(profile, executable) {
     const content = [
       '[Desktop Entry]',
       'Type=Application',
-      `Name=Morph Browser #${number}`,
+      `Name=Night Browser #${number}`,
       'NoDisplay=true',
       `Exec="${executable}" %U`,
       `Icon=${cls}`,
@@ -373,9 +348,10 @@ function ensureProfileWindowIcon(profile, executable) {
 
 function removeProfileWindowIcon(profile) {
   if (process.platform !== 'linux' || !profile || !profile.number) return;
-  const cls = `morph-p${profile.number}`;
-  fs.rmSync(path.join(app.getPath('home'), '.local', 'share', 'applications', `${cls}.desktop`), { force: true });
-  fs.rmSync(path.join(app.getPath('home'), '.local', 'share', 'icons', 'hicolor', '256x256', 'apps', `${cls}.png`), { force: true });
+  for (const cls of [`night-p${profile.number}`, `morph-p${profile.number}`]) {
+    fs.rmSync(path.join(app.getPath('home'), '.local', 'share', 'applications', `${cls}.desktop`), { force: true });
+    fs.rmSync(path.join(app.getPath('home'), '.local', 'share', 'icons', 'hicolor', '256x256', 'apps', `${cls}.png`), { force: true });
+  }
 }
 
 function removeProfile(id) {
@@ -945,7 +921,7 @@ function setupIpc() {
     const payload = store.exportProfiles(ids);
     const { canceled, filePath } = await dialog.showSaveDialog({
       title: 'Export profiles',
-      defaultPath: `morph-browser-profiles-${new Date().toISOString().slice(0, 10)}.json`,
+      defaultPath: `night-browser-profiles-${new Date().toISOString().slice(0, 10)}.json`,
       filters: [{ name: 'JSON', extensions: ['json'] }],
     });
     if (canceled || !filePath) return { canceled: true };
@@ -1340,7 +1316,7 @@ function createWindow() {
     ...(bounds ? { x: bounds.x, y: bounds.y } : {}),
     minWidth: 760,
     minHeight: 540,
-    title: 'Morph Browser',
+    title: 'Night Browser',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     backgroundColor: '#0d0f14',
     webPreferences: {

@@ -24,7 +24,7 @@ async function latestRelease() {
   let response;
   try {
     response = await fetch(LATEST_URL, {
-      headers: { 'User-Agent': 'morph-browser', Accept: 'application/vnd.github+json' },
+      headers: { 'User-Agent': 'night-browser', Accept: 'application/vnd.github+json' },
     });
   } catch {
     throw new Error('Could not reach GitHub to check for updates');

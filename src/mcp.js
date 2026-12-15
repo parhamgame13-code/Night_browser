@@ -194,7 +194,7 @@ function createMcpService({
   }
 
   function createServer() {
-    const server = new McpServer({ name: 'morph-browser', version });
+    const server = new McpServer({ name: 'night-browser', version });
 
     const tool = (name, description, inputSchema, handler) => {
       server.registerTool(name, { description, inputSchema }, async (args) => {
@@ -206,7 +206,7 @@ function createMcpService({
       });
     };
 
-    tool('list_profiles', 'List every Morph Browser profile with its proxy and running state.', {}, async () => {
+    tool('list_profiles', 'List every Night Browser profile with its proxy and running state.', {}, async () => {
       const profiles = store().listProfiles().map(summary);
       return text({ count: profiles.length, profiles });
     });

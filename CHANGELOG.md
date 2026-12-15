@@ -3,7 +3,7 @@
 This fork is based on [ppouria/morph-browser](https://github.com/ppouria/morph-browser) v1.8.0
 (MIT). Entries below cover only what this fork changed on top of upstream.
 
-## 1.9.0 — fork hardening and consistency pass
+## 1.9.0 — Night Browser: fork hardening, consistency pass and NightNote rebrand
 
 ### Security
 
@@ -21,7 +21,7 @@ This fork is based on [ppouria/morph-browser](https://github.com/ppouria/morph-b
 ### Features
 
 - Trusted-CA opt-in for TLS-intercepting networks: add a CA in Settings (paste or import PEM,
-  subject + SHA-256 fingerprint shown, man-in-the-middle warning) or via `MORPH_TRUSTED_CA_FILE`
+  subject + SHA-256 fingerprint shown, man-in-the-middle warning) or via `NIGHT_TRUSTED_CA_FILE` (`MORPH_TRUSTED_CA_FILE` still accepted)
   for headless operation. Chromium profiles trust exactly those issuer keys via
   `--ignore-certificate-errors-spki-list`; every other certificate error still blocks. Non-CA,
   expired or unparseable certificates are rejected. Deliberately not exposed through MCP. Firefox
@@ -35,7 +35,7 @@ This fork is based on [ppouria/morph-browser](https://github.com/ppouria/morph-b
 
 - Geo/proxy lookups broke silently on machines exporting `http_proxy` with
   `NODE_USE_ENV_PROXY=1`: Node rewrote the relay's forward requests through the ambient env proxy
-  and threw on the Host header. The relay now uses explicit HTTP/HTTPS agents, so Morph only ever
+  and threw on the Host header. The relay now uses explicit HTTP/HTTPS agents, so Night Browser only ever
   routes through its own configured proxies.
 - WebGL was disabled entirely on GPU-less Linux hosts (VMs, headless servers). It now falls back
   to SwiftShader (`--enable-unsafe-swiftshader`, plus `--use-gl=angle --use-angle=swiftshader-webgl`
@@ -43,11 +43,27 @@ This fork is based on [ppouria/morph-browser](https://github.com/ppouria/morph-b
 - `browser_screenshot` no longer stalls for the full 30 s Playwright font wait: it caps at 10 s
   and falls back to a raw CDP capture.
 
+### Rebrand
+
+- The fork is now **Night Browser**, part of the NightNote family: product/package name
+  (`night-browser`), app id (`dev.nightbrowser.app`), window and sidebar branding, Night
+  Traffic Saver / Night Tab Snoozer built-in extensions, MCP server and client-config name
+  (`night-browser`), installer/artifact names
+  (`night-browser-1.9.0-windows-setup.exe`, `-windows-portable.exe`, …) and a Night moon logo
+  in the UI. Upstream Morph Browser credit and MIT attribution are kept in the README, About
+  card and LICENSE.
+- Data directory renamed to `night-browser` with automatic migration from `morph-browser`
+  (and the older `browser-manager`), including downloaded-kernel paths. Existing profiles,
+  settings and encrypted secrets carry over. `MORPH_TRUSTED_CA_FILE` remains accepted as a
+  legacy alias for `NIGHT_TRUSTED_CA_FILE`.
+- The packaged app/installer icon is still the upstream icon for now (binary assets are not
+  yet rebranded); everything else user-visible carries the Night name.
+
 ### Project
 
 - README rewritten for the fork (provenance, fork changes, MCP client config + security warnings,
   troubleshooting, honest detection-risk section), this changelog added, package metadata and the
   auto-update feed point at `parhamgame13-code/Night_browser` so updates cannot silently replace
   the fork with an upstream build.
-- Test suite grown from 164 to 179 tests (trusted-CA parsing/store, geo resolution matrix,
-  env-proxy relay regression, SwiftShader flag gating).
+- Test suite grown from 164 to 183 tests (trusted-CA parsing/store, geo resolution matrix,
+  env-proxy relay regression, SwiftShader flag gating, data-directory migration).

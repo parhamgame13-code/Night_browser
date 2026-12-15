@@ -1,6 +1,6 @@
 (() => {
-  if (window.__morphTrafficSaver) return;
-  try { Object.defineProperty(window, '__morphTrafficSaver', { value: true }); } catch {}
+  if (window.__nightTrafficSaver) return;
+  try { Object.defineProperty(window, '__nightTrafficSaver', { value: true }); } catch {}
 
   // Autoplay is a large hidden proxy cost. Media may start only after the user interacts with the page.
   try {
@@ -8,7 +8,7 @@
     HTMLMediaElement.prototype.play = function (...args) {
       const active = navigator.userActivation && navigator.userActivation.hasBeenActive;
       if (!active) {
-        return Promise.reject(new DOMException('Autoplay paused by Morph Traffic Saver', 'NotAllowedError'));
+        return Promise.reject(new DOMException('Autoplay paused by Night Traffic Saver', 'NotAllowedError'));
       }
       return originalPlay.apply(this, args);
     };

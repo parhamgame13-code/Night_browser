@@ -86,7 +86,7 @@ test('public view never carries the PEM', () => {
 });
 
 test('trusted CAs persist in the store and invalid stored entries are dropped', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'morph-trusted-ca-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'night-trusted-ca-'));
   try {
     const store = createStore(dir);
     assert.deepEqual(store.listTrustedCas(), []);

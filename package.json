@@ -1,7 +1,7 @@
 {
-  "name": "morph-browser",
+  "name": "night-browser",
   "version": "1.9.0",
-  "description": "Morph Browser — isolated browser profiles with their own data, proxy and fingerprint, plus a local MCP server (hardened fork of ppouria/morph-browser)",
+  "description": "Night Browser — isolated browser profiles with their own data, proxy and fingerprint, plus a local MCP server. Part of the NightNote family; hardened fork of ppouria/morph-browser.",
   "homepage": "https://github.com/parhamgame13-code/Night_browser",
   "repository": {
     "type": "git",
@@ -20,8 +20,8 @@
     "build:renderer": "node scripts/build-renderer.mjs"
   },
   "build": {
-    "appId": "dev.morphbrowser.app",
-    "productName": "Morph Browser",
+    "appId": "dev.nightbrowser.app",
+    "productName": "Night Browser",
     "artifactName": "${name}-${version}-${os}-${arch}.${ext}",
     "files": [
       "src/**/*",
@@ -54,7 +54,9 @@
       "perMachine": false,
       "artifactName": "${name}-${version}-windows-setup.${ext}",
       "deleteAppDataOnUninstall": false,
-      "differentialPackage": true
+      "differentialPackage": true,
+      "shortcutName": "Night Browser",
+      "uninstallDisplayName": "Night Browser"
     },
     "portable": {
       "artifactName": "${name}-${version}-windows-portable.${ext}"
@@ -86,7 +88,8 @@
       ],
       "category": "Utility",
       "artifactName": "${name}-${version}-linux-${arch}.${ext}",
-      "syncDesktopName": true
+      "syncDesktopName": true,
+      "executableName": "night-browser"
     },
     "icon": "build/icon.png",
     "publish": {
@@ -121,15 +124,15 @@
     "react-dom": "^18.3.1"
   },
   "author": {
-    "name": "ppouria",
-    "email": "ppouria@users.noreply.github.com"
+    "name": "Parham Baladehei (NightNote)",
+    "url": "https://github.com/parhamgame13-code"
   },
   "contributors": [
     {
-      "name": "parhamgame13-code",
-      "url": "https://github.com/parhamgame13-code"
+      "name": "ppouria (upstream Morph Browser)",
+      "url": "https://github.com/ppouria"
     }
   ],
-  "desktopName": "morph-browser.desktop",
+  "desktopName": "night-browser.desktop",
   "license": "MIT"
 }
