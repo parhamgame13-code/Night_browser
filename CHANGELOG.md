@@ -4,6 +4,11 @@ This fork tracks [ppouria/morph-browser](https://github.com/ppouria/morph-browse
 merged through upstream v1.9.0. Entries below cover what this fork changed on top of upstream,
 plus upstream merges.
 
+## 1.10.2 — release no longer blocked by macOS runner queue
+
+- The publish job now runs even if the macOS build is cancelled waiting for
+  a runner, so Windows/Linux installers always attach to the release.
+
 ## 1.10.1 — fix Linux packaging
 
 - Restore author email and set the Linux .deb maintainer; the 1.10.0 Linux

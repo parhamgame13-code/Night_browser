@@ -45,16 +45,16 @@ on the local machine: there is no account, no cloud sync and no team service. An
 
 ## Download
 
-Latest version: **1.10.1**. Download the file for your system, run it, and create your first profile.
+Latest version: **1.10.2**. Download the file for your system, run it, and create your first profile.
 
 | System | Download | Notes |
 | --- | --- | --- |
-| Windows | [Installer (.exe)](https://github.com/parhamgame13-code/Night_browser/releases/download/v1.10.1/night-browser-1.10.1-windows-setup.exe) | Recommended; updates itself |
-| Windows | [Portable (.exe)](https://github.com/parhamgame13-code/Night_browser/releases/download/v1.10.1/night-browser-1.10.1-windows-portable.exe) | No install; does not update itself |
-| macOS (Apple Silicon) | [night-browser-1.10.1-macos-arm64.dmg](https://github.com/parhamgame13-code/Night_browser/releases/download/v1.10.1/night-browser-1.10.1-macos-arm64.dmg) | M1 and newer |
-| macOS (Intel) | [night-browser-1.10.1-macos-x64.dmg](https://github.com/parhamgame13-code/Night_browser/releases/download/v1.10.1/night-browser-1.10.1-macos-x64.dmg) | |
-| Linux | [AppImage](https://github.com/parhamgame13-code/Night_browser/releases/download/v1.10.1/night-browser-1.10.1-linux-x86_64.AppImage) | `chmod +x` it, then run; updates itself |
-| Linux (Debian/Ubuntu) | [.deb](https://github.com/parhamgame13-code/Night_browser/releases/download/v1.10.1/night-browser-1.10.1-linux-amd64.deb) | `sudo apt install ./night-browser-1.10.1-linux-amd64.deb` |
+| Windows | [Installer (.exe)](https://github.com/parhamgame13-code/Night_browser/releases/download/v1.10.2/night-browser-1.10.2-windows-setup.exe) | Recommended; updates itself |
+| Windows | [Portable (.exe)](https://github.com/parhamgame13-code/Night_browser/releases/download/v1.10.2/night-browser-1.10.2-windows-portable.exe) | No install; does not update itself |
+| macOS (Apple Silicon) | [night-browser-1.10.2-macos-arm64.dmg](https://github.com/parhamgame13-code/Night_browser/releases/download/v1.10.2/night-browser-1.10.2-macos-arm64.dmg) | M1 and newer |
+| macOS (Intel) | [night-browser-1.10.2-macos-x64.dmg](https://github.com/parhamgame13-code/Night_browser/releases/download/v1.10.2/night-browser-1.10.2-macos-x64.dmg) | |
+| Linux | [AppImage](https://github.com/parhamgame13-code/Night_browser/releases/download/v1.10.2/night-browser-1.10.2-linux-x86_64.AppImage) | `chmod +x` it, then run; updates itself |
+| Linux (Debian/Ubuntu) | [.deb](https://github.com/parhamgame13-code/Night_browser/releases/download/v1.10.2/night-browser-1.10.2-linux-amd64.deb) | `sudo apt install ./night-browser-1.10.2-linux-amd64.deb` |
 
 Older versions and release notes are on the [releases page](https://github.com/parhamgame13-code/Night_browser/releases). The macOS builds are unsigned, so
 the first launch may need **Open Anyway** in System Settings → Privacy & Security. Windows SmartScreen
