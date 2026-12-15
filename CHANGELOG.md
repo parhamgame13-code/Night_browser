@@ -4,6 +4,12 @@ This fork tracks [ppouria/morph-browser](https://github.com/ppouria/morph-browse
 merged through upstream v1.9.0. Entries below cover what this fork changed on top of upstream,
 plus upstream merges.
 
+## 1.10.1 — fix Linux packaging
+
+- Restore author email and set the Linux .deb maintainer; the 1.10.0 Linux
+  build failed at the .deb step, so no installers were attached to that
+  release. Windows and macOS builds were unaffected.
+
 ## 1.10.0 — merge upstream 1.9.0 (Chrome downloads on Windows)
 
 - Merged upstream v1.9.0: Google Chrome versions now download on Windows from Google's update

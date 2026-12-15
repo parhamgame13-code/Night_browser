@@ -1,4 +1,4 @@
-# Night Browser 1.10.0 🌙
+# Night Browser 1.10.1 🌙
 
 NightNote release of Night Browser — a hardened fork of
 [ppouria/morph-browser](https://github.com/ppouria/morph-browser) (MIT, © 2026 ppouria),
@@ -6,7 +6,7 @@ merged through upstream v1.9.0. Isolated browser profiles, each with its own coo
 proxy and fingerprint, plus a local MCP server so an AI agent can drive the profiles.
 Everything stays on your machine.
 
-## New in 1.10.0 (from upstream 1.9.0)
+## New in 1.10.1 (from upstream 1.9.0)
 
 - **Google Chrome versions download on Windows**, the same way they already did on Linux. The
   **Google Chrome** kernel on Windows now lists real versions and downloads the one a profile
@@ -51,12 +51,12 @@ Full list: [CHANGELOG.md](https://github.com/parhamgame13-code/Night_browser/blo
 
 ## Install
 
-- **Windows:** `night-browser-1.10.0-windows-setup.exe` (installer, auto-updates) or
-  `night-browser-1.10.0-windows-portable.exe` (portable, no auto-update)
-- **macOS:** `night-browser-1.10.0-macos-arm64.dmg` / `night-browser-1.10.0-macos-x64.dmg`
+- **Windows:** `night-browser-1.10.1-windows-setup.exe` (installer, auto-updates) or
+  `night-browser-1.10.1-windows-portable.exe` (portable, no auto-update)
+- **macOS:** `night-browser-1.10.1-macos-arm64.dmg` / `night-browser-1.10.1-macos-x64.dmg`
   (unsigned — first launch may need "Open Anyway" in System Settings)
-- **Linux:** `night-browser-1.10.0-linux-x86_64.AppImage` (auto-updates) or the
-  `night-browser-1.10.0-linux-amd64.deb` package
+- **Linux:** `night-browser-1.10.1-linux-x86_64.AppImage` (auto-updates) or the
+  `night-browser-1.10.1-linux-amd64.deb` package
 
 Profile data is kept on update and uninstall.
 
