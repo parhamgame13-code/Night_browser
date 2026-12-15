@@ -61,8 +61,26 @@ function createMcpService({
     return getStore();
   }
 
+  // The MCP token grants browser control, but it does not need the stored secrets themselves:
+  // proxy passwords, the TOTP secret, cookie values and the change-IP URL are never returned.
+  function redactProxy(proxy) {
+    if (!proxy) return proxy;
+    return { ...proxy, password: '', hasPassword: Boolean(proxy.password) };
+  }
+
+  function redactFallback(fallback) {
+    if (!fallback) return fallback;
+    return { ...fallback, proxy: redactProxy(fallback.proxy) };
+  }
+
   function fullProfile(profile) {
-    return { ...profile, ...view(profile) };
+    const full = { ...profile, ...view(profile) };
+    full.proxy = redactProxy(full.proxy);
+    full.fallback = redactFallback(full.fallback);
+    full.totp = full.totp ? { secret: '' } : null;
+    full.cookies = (full.cookies || []).map((cookie) => ({ ...cookie, value: '' }));
+    full.changeIpUrl = null;
+    return full;
   }
 
   function summary(profile) {
@@ -76,9 +94,9 @@ function createMcpService({
       kernel: profile.kernel,
       os: profile.os,
       browserVersion: profile.browserVersion,
-      proxy: profile.proxy,
+      proxy: redactProxy(profile.proxy),
       noProxy: Boolean(profile.noProxy),
-      fallback: profile.fallback,
+      fallback: redactFallback(profile.fallback),
       startUrls: profile.startUrls,
       running: Boolean(run),
       debugPort: run ? run.debugPort : null,
@@ -176,7 +194,7 @@ function createMcpService({
   }
 
   function createServer() {
-    const server = new McpServer({ name: 'morph-browser', version });
+    const server = new McpServer({ name: 'night-browser', version });
 
     const tool = (name, description, inputSchema, handler) => {
       server.registerTool(name, { description, inputSchema }, async (args) => {
@@ -188,7 +206,7 @@ function createMcpService({
       });
     };
 
-    tool('list_profiles', 'List every Morph Browser profile with its proxy and running state.', {}, async () => {
+    tool('list_profiles', 'List every Night Browser profile with its proxy and running state.', {}, async () => {
       const profiles = store().listProfiles().map(summary);
       return text({ count: profiles.length, profiles });
     });
@@ -357,7 +375,24 @@ function createMcpService({
       full_page: z.boolean().optional(),
     }, async ({ profile_id, full_page }) => {
       const { page } = await profileAndPage({ profile_id });
-      const png = await page.screenshot({ type: 'png', fullPage: Boolean(full_page) });
+      let png;
+      try {
+        // Playwright waits for fonts before capturing, which can stall for the full 30s
+        // default timeout on pages whose fonts never settle. Cap it and fall back to a raw
+        // CDP capture, which does not wait for fonts.
+        png = await page.screenshot({ type: 'png', fullPage: Boolean(full_page), timeout: 10000 });
+      } catch {
+        const session = await page.context().newCDPSession(page);
+        try {
+          const shot = await session.send('Page.captureScreenshot', {
+            format: 'png',
+            captureBeyondViewport: Boolean(full_page),
+          });
+          png = Buffer.from(shot.data, 'base64');
+        } finally {
+          await session.detach().catch(() => {});
+        }
+      }
       return {
         content: [
           { type: 'text', text: `Screenshot of ${page.url()}` },
@@ -408,20 +443,25 @@ function createMcpService({
       return text({ pressed: key });
     });
 
-    tool('browser_evaluate', 'Run a JavaScript expression in the page and return its JSON value. For inspection/debugging.', {
-      expression: z.string(),
-      profile_id: z.string().optional(),
-    }, async ({ expression, profile_id }) => {
-      const { page } = await profileAndPage({ profile_id });
-      const result = await page.evaluate(expression);
-      let rendered;
-      try {
-        rendered = JSON.stringify(result, null, 2);
-      } catch {
-        rendered = String(result);
-      }
-      return text(rendered === undefined ? 'undefined' : rendered.slice(0, 30000));
-    });
+    // Arbitrary JS in the page is the sharpest tool here (it can read session storage and act
+    // as the logged-in account), so it is only registered when the user opts in via the
+    // "Allow JavaScript evaluation" toggle in the MCP tab. Default: off, tool absent.
+    if (config && config.allowEvaluate) {
+      tool('browser_evaluate', 'Run a JavaScript expression in the page and return its JSON value. For inspection/debugging.', {
+        expression: z.string(),
+        profile_id: z.string().optional(),
+      }, async ({ expression, profile_id }) => {
+        const { page } = await profileAndPage({ profile_id });
+        const result = await page.evaluate(expression);
+        let rendered;
+        try {
+          rendered = JSON.stringify(result, null, 2);
+        } catch {
+          rendered = String(result);
+        }
+        return text(rendered === undefined ? 'undefined' : rendered.slice(0, 30000));
+      });
+    }
 
     tool('browser_tabs', 'List, open, select or close browser tabs.', {
       action: z.enum(['list', 'new', 'select', 'close']),
@@ -492,8 +532,9 @@ function createMcpService({
   function authMiddleware(expectedToken) {
     return (req, res, next) => {
       const header = String(req.headers.authorization || '');
-      const bearer = header.startsWith('Bearer ') ? header.slice(7) : '';
-      const token = bearer || String(req.query.token || '');
+      // Bearer header only. A ?token= query string leaks into logs, history and proxies,
+      // so it is deliberately not accepted.
+      const token = header.startsWith('Bearer ') ? header.slice(7) : '';
       if (!token || !safeEqual(token, expectedToken)) {
         res.status(401).json({ error: 'invalid MCP token' });
         return;
@@ -559,6 +600,7 @@ function createMcpService({
       port: Number(nextConfig.port) || 19777,
       token: String(nextConfig.token || ''),
       publicHost: String(nextConfig.publicHost || ''),
+      allowEvaluate: Boolean(nextConfig.allowEvaluate),
     };
     if (!config.enabled) {
       status = {

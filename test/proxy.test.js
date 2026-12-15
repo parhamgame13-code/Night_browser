@@ -109,6 +109,50 @@ test('the relay reports the bytes a profile used through its proxy', async () =>
   }
 });
 
+// Regression: on machines with NODE_USE_ENV_PROXY=1 and http_proxy set, Node rewrote
+// proxy-chain's forward requests through the ambient env proxy and threw on the Host header,
+// silently breaking geo lookups (and every plain-HTTP forward) through the relay. Node reads
+// the env at process start, so this runs in a child with the hostile env in place.
+test('relay forwarding ignores the ambient env proxy', async () => {
+  const { execFile } = require('node:child_process');
+  const script = `
+    const http = require('node:http');
+    const { checkProxy } = require(${JSON.stringify(require('node:path').join(__dirname, '..', 'src', 'proxy'))});
+    const upstream = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ip":"203.0.113.9"}');
+    });
+    upstream.listen(0, '127.0.0.1', async () => {
+      try {
+        const result = await checkProxy(
+          { type: 'http', host: '127.0.0.1', port: upstream.address().port, username: '', password: '' },
+          'http://example.test/ip',
+        );
+        console.log(JSON.stringify(result));
+        process.exit(0);
+      } catch (err) {
+        console.error(err.message);
+        process.exit(1);
+      }
+    });
+  `;
+  const { stdout } = await new Promise((resolve, reject) => {
+    execFile(process.execPath, ['-e', script], {
+      timeout: 20000,
+      env: {
+        ...process.env,
+        NODE_USE_ENV_PROXY: '1',
+        http_proxy: 'http://127.0.0.1:9',
+        https_proxy: 'http://127.0.0.1:9',
+        HTTP_PROXY: 'http://127.0.0.1:9',
+        HTTPS_PROXY: 'http://127.0.0.1:9',
+        no_proxy: '',
+        NO_PROXY: '',
+      },
+    }, (err, stdout, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve({ stdout })));
+  });
+  assert.deepEqual(JSON.parse(stdout.trim()), { ip: '203.0.113.9' });
+});
+
 test('geo lookup falls back to the saved proxy country when providers are blocked', async () => {
   const geo = await lookupGeo({
     type: 'http',

@@ -69,9 +69,10 @@ test('a missing release means up to date', async (t) => {
 });
 
 test('the autostart desktop entry runs the app', () => {
-  const entry = autostartEntry({ exec: '"/usr/bin/morph-browser"', icon: '/tmp/icon.png' });
+  const entry = autostartEntry({ exec: '"/usr/bin/night-browser"', icon: '/tmp/icon.png' });
   assert.match(entry, /Type=Application/);
-  assert.match(entry, /Exec="\/usr\/bin\/morph-browser"/);
+  assert.match(entry, /Name=Night Browser/);
+  assert.match(entry, /Exec="\/usr\/bin\/night-browser"/);
   assert.match(entry, /Icon=\/tmp\/icon.png/);
   assert.match(entry, /X-GNOME-Autostart-enabled=true/);
 });
@@ -81,7 +82,7 @@ test('linux autostart writes and removes the desktop entry', (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-auto-'));
   const app = { getPath: () => home };
   applyAutoStart({ enabled: true, app, isPackaged: true });
-  const file = path.join(home, '.config', 'autostart', 'morph-browser.desktop');
+  const file = path.join(home, '.config', 'autostart', 'night-browser.desktop');
   assert.ok(fs.existsSync(file));
   applyAutoStart({ enabled: false, app, isPackaged: true });
   assert.equal(fs.existsSync(file), false);

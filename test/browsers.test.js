@@ -221,6 +221,9 @@ test('an unserved, mismatched or malformed answer yields no build', () => {
   assert.equal(parseOmahaResponse(OMAHA_OK, '154'), null);
   assert.equal(parseOmahaResponse(OMAHA_OK.replace('name="155', 'name="../155'), '155'), null);
   assert.equal(parseOmahaResponse(OMAHA_OK.replace(/https:\/\//g, 'http://'), '155'), null);
+  // A non-Google https base is never accepted, even with a well-formed hash.
+  assert.equal(parseOmahaResponse(
+    OMAHA_OK.replace(/dl\.google\.com|edgedl\.me\.gvt1\.com/g, 'evil.example.com'), '155'), null);
   assert.equal(parseOmahaResponse('', '155'), null);
 });
 

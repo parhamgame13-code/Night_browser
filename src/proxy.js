@@ -1,4 +1,5 @@
 const http = require('node:http');
+const https = require('node:https');
 const { Server } = require('proxy-chain');
 const { startChain } = require('./chain');
 const { timezoneForCountry } = require('./timezones');
@@ -12,10 +13,16 @@ function upstreamUrl({ type, host, port, username, password }) {
 // so the password never reaches Chromium and no auth dialog pops up.
 async function startRelay(proxy, { onTraffic } = {}) {
   const upstream = upstreamUrl(proxy);
+  // Explicit agents: with NODE_USE_ENV_PROXY=1 Node otherwise rewrites proxy-chain's forward
+  // requests through the ambient http_proxy env var and throws on the Host header, which broke
+  // every plain-HTTP forward (geo lookups, proxy checks) on machines that set that env. Night Browser
+  // routes through its own configured proxies only; the ambient env must not interfere.
+  const httpAgent = new http.Agent();
+  const httpsAgent = new https.Agent();
   const server = new Server({
     host: '127.0.0.1',
     port: 0,
-    prepareRequestFunction: () => ({ upstreamProxyUrl: upstream }),
+    prepareRequestFunction: () => ({ upstreamProxyUrl: upstream, httpAgent, httpsAgent }),
   });
   await server.listen();
   if (onTraffic) {
@@ -39,7 +46,9 @@ function requestThroughRelay(relay, url, timeoutMs = 15000) {
   const { hostname, port } = new URL(relay.proxyServer);
   return new Promise((resolve, reject) => {
     const req = http.get(
-      { host: hostname, port, path: url, headers: { Host: new URL(url).host } },
+      // agent:false for the same reason as in startRelay: never let an ambient env proxy rewrite
+      // a request that is meant for the local relay.
+      { host: hostname, port, path: url, headers: { Host: new URL(url).host }, agent: false },
       (res) => {
         let data = '';
         res.setEncoding('utf8');

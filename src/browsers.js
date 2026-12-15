@@ -92,7 +92,7 @@ async function unpackDeb(debPath, dir) {
   }
 
   // Fedora, Arch and others have no dpkg-deb; a .deb is an ar archive with a tar payload.
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'morph-deb-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'night-deb-'));
   try {
     try {
       await execFileAsync('ar', ['x', debPath], { cwd: tmp });
@@ -149,7 +149,11 @@ function parseOmahaResponse(xml, major) {
   const sha256 = attr('hash_sha256');
   if (!name || !/^[\w.-]+\.exe$/.test(name) || !/^[0-9a-f]{64}$/i.test(sha256 || '')) return null;
   const bases = [...text.matchAll(/<url codebase="([^"]+)"/g)].map((m) => m[1]);
-  const base = bases.find((url) => url.startsWith('https://dl.google.com/')) || bases.find((url) => url.startsWith('https://'));
+  // Night Browser hardening: only Google's own download hosts are accepted, never an arbitrary
+  // https base from the response (the SHA-256 check then pins the exact installer bytes).
+  const googleHost = (url) => url.startsWith('https://dl.google.com/')
+    || /^https:\/\/[\w-]+\.gvt1\.com\//.test(url);
+  const base = bases.find((url) => url.startsWith('https://dl.google.com/')) || bases.find(googleHost);
   if (!base) return null;
   return { version, url: base + name, sha256: sha256.toLowerCase(), size: Number(attr('size')) || 0 };
 }

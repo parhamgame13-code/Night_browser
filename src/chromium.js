@@ -115,6 +115,9 @@ function buildArgs({
   extraFlags = [],
   noSandbox = false,
   extensionDebugging = false,
+  platform = process.platform,
+  // A Linux host without /dev/dri has no GPU Chromium can use (VMs, headless servers).
+  hasGpu = platform !== 'linux' || fs.existsSync('/dev/dri'),
 }) {
   const args = [
     `--user-data-dir=${profileDir}`,
@@ -135,7 +138,16 @@ function buildArgs({
     '--metrics-recording-only',
     '--disable-breakpad',
     '--disable-features=OptimizationHints,MediaRouter,Translate,AutofillServerCommunication,CalculateNativeWinOcclusion,InterestFeedContentSuggestions,CertificateTransparencyComponentUpdater,NetworkTimeServiceQuerying',
+    // Without a GPU (VMs, headless hosts) Chromium disables WebGL entirely, which no normal
+    // desktop Chrome does and fingerprint checks notice at once. This only re-enables the
+    // SwiftShader software fallback when no GPU is usable; a real GPU is unaffected.
+    '--enable-unsafe-swiftshader',
   ];
+  // On a GPU-less Linux host the fallback above is not enough (verified on Chrome for Testing
+  // 161: WebGL stays unavailable), so WebGL is pinned to SwiftShader explicitly. The renderer
+  // string then honestly reports SwiftShader instead of WebGL being missing altogether. Hosts
+  // with a real GPU never get these flags.
+  if (!hasGpu) args.push('--use-gl=angle', '--use-angle=swiftshader-webgl');
   // A downloaded build cannot carry a root-owned setuid helper, so the browser may have to run
   // without its sandbox. This is only used as a fallback after the sandboxed launch failed.
   if (noSandbox) args.push('--no-sandbox', '--disable-setuid-sandbox');

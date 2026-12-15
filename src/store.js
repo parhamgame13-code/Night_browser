@@ -4,6 +4,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { MAJOR_RE } = require('./browsers');
 const { KERNELS } = require('./kernels');
+const { createSecretBox, isEncrypted } = require('./secrets');
+const { parseTrustedCas, MAX_TRUSTED_CAS } = require('./trusted-ca');
 
 const PROXY_TYPES = ['http', 'https', 'socks5'];
 const THEMES = ['system', 'light', 'dark'];
@@ -41,6 +43,9 @@ const DEFAULT_SETTINGS = {
     enabled: false,
     proxy: null,
   },
+  // Explicit opt-in only, added from Settings (or the NIGHT_TRUSTED_CA_FILE env var, which is
+  // never persisted). Each entry is a public CA certificate; see trusted-ca.js.
+  trustedCas: [],
   defaults: {
     kernel: 'chrome',
     os: 'windows',
@@ -56,6 +61,8 @@ const DEFAULT_SETTINGS = {
     port: 19777,
     token: null,
     publicHost: '',
+    // browser_evaluate is arbitrary JS in the page; opt-in only, off by default.
+    allowEvaluate: false,
   },
 };
 const TOTP_RE = /^[A-Z2-7]{16,64}$/;
@@ -431,9 +438,53 @@ function withDefaults(profile) {
   };
 }
 
+// Stored trusted CAs are re-validated from their PEM on every load; metadata in the file is
+// never trusted, and an entry that no longer parses (or expired) is dropped instead of trusted.
+function normalizeTrustedCas(input) {
+  if (!Array.isArray(input)) return [];
+  const cas = [];
+  for (const entry of input.slice(0, MAX_TRUSTED_CAS)) {
+    try {
+      const [ca] = parseTrustedCas(entry && entry.pem);
+      if (ca && !cas.some((existing) => existing.fingerprint256 === ca.fingerprint256)) {
+        cas.push({ ...ca, addedAt: entry.addedAt || null });
+      }
+    } catch { /* drop the invalid entry */ }
+  }
+  return cas;
+}
+
 // Profiles, saved proxies and settings live in one JSON file. Writes go through a temp file so a crash cannot leave it half-written.
-function createStore(dir) {
+// Secret fields are encrypted at rest (see secrets.js): in memory and in the renderer they stay
+// plaintext, on disk they are ciphertext. Legacy plaintext files load as-is and are migrated to
+// ciphertext on the first load/save after the upgrade.
+function createStore(dir, options = {}) {
   const file = path.join(dir, 'store.json');
+  const secretBox = options.secretBox || createSecretBox({ dir, safeStorage: options.safeStorage || null });
+
+  // Walk every secret field in the store shape and apply fn in place. Returns true when a
+  // non-empty plaintext (legacy, not yet encrypted) secret was seen.
+  function mapSecrets(data, fn) {
+    let sawPlaintext = false;
+    const apply = (obj, key) => {
+      if (!obj || typeof obj[key] !== 'string' || !obj[key]) return;
+      if (!isEncrypted(obj[key])) sawPlaintext = true;
+      obj[key] = fn(obj[key]);
+    };
+    for (const profile of data.profiles || []) {
+      apply(profile.proxy, 'password');
+      apply(profile.fallback && profile.fallback.proxy, 'password');
+      apply(profile.totp, 'secret');
+      apply(profile, 'changeIpUrl');
+      for (const cookie of profile.cookies || []) apply(cookie, 'value');
+    }
+    for (const proxy of data.proxies || []) apply(proxy, 'password');
+    const settings = data.settings || {};
+    apply(settings, 'apiToken');
+    apply(settings.mcp, 'token');
+    apply(settings.upstreamProxy && settings.upstreamProxy.proxy, 'password');
+    return sawPlaintext;
+  }
 
   function load() {
     let parsed;
@@ -460,6 +511,7 @@ function createStore(dir) {
           ...DEFAULT_SETTINGS.mcp,
           ...((parsed.settings || {}).mcp || {}),
         },
+        trustedCas: normalizeTrustedCas((parsed.settings || {}).trustedCas),
       },
       nextNumber: Number.isInteger(parsed.nextNumber) ? parsed.nextNumber : 0,
     };
@@ -475,14 +527,30 @@ function createStore(dir) {
         numbered = true;
       }
     }
-    if (numbered) save(data);
+    const legacyPlaintext = mapSecrets(data, (value) => secretBox.decrypt(value));
+    // Migrate legacy plaintext secrets (and profile numbering) to the current format at once,
+    // so plaintext does not linger on disk waiting for an unrelated save.
+    if (numbered || legacyPlaintext) save(data);
     return data;
   }
 
   function save(data) {
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify(data, null, 2));
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (process.platform !== 'win32') {
+      try { fs.chmodSync(dir, 0o700); } catch { /* best effort */ }
+    }
+    // Encrypt a copy; the caller's in-memory data stays plaintext for the app/renderer.
+    const onDisk = JSON.parse(JSON.stringify(data));
+    mapSecrets(onDisk, (value) => secretBox.encrypt(value));
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(onDisk, null, 2), { mode: 0o600 });
+    if (process.platform !== 'win32') {
+      // writeFileSync mode only applies on creation; a leftover tmp file may be looser.
+      try { fs.chmodSync(`${file}.tmp`, 0o600); } catch { /* best effort */ }
+    }
     fs.renameSync(`${file}.tmp`, file);
+    if (process.platform !== 'win32') {
+      try { fs.chmodSync(file, 0o600); } catch { /* best effort */ }
+    }
   }
 
   function toProfile(input, existing, data) {
@@ -683,13 +751,31 @@ function createStore(dir) {
       save(data);
     },
 
+    // Exports are redacted by default: an exported JSON must be safe to share or back up, so
+    // proxy passwords, the TOTP secret, imported cookie values and the change-IP URL (which
+    // can carry a rotation token) never leave the machine in it. Import still accepts old
+    // exports that contain those fields.
     exportProfiles(ids) {
       const data = load();
       const wanted = Array.isArray(ids) && ids.length ? new Set(ids) : null;
       const profiles = data.profiles
         .filter((profile) => !profile.deletedAt && (!wanted || wanted.has(profile.id)))
-        .map(({ deletedAt, ...profile }) => profile);
-      return { version: 1, exportedAt: new Date().toISOString(), profiles };
+        .map(({ deletedAt, ...profile }) => {
+          const copy = JSON.parse(JSON.stringify(profile));
+          if (copy.proxy) copy.proxy.password = '';
+          if (copy.fallback && copy.fallback.proxy) copy.fallback.proxy.password = '';
+          copy.totp = null;
+          copy.cookies = [];
+          copy.changeIpUrl = null;
+          return copy;
+        });
+      return {
+        version: 1, exportedAt: new Date().toISOString(), secretsRedacted: true, profiles,
+      };
+    },
+
+    encryptionBackend() {
+      return secretBox.backend;
     },
 
     importProfiles(payload) {
@@ -788,10 +874,41 @@ function createStore(dir) {
         ...DEFAULT_SETTINGS,
         defaults: { ...DEFAULT_SETTINGS.defaults },
         upstreamProxy: { ...DEFAULT_SETTINGS.upstreamProxy },
+        trustedCas: [],
         mcp: { ...DEFAULT_SETTINGS.mcp },
       };
       save(data);
       return data.settings;
+    },
+
+    // Trusted CAs change only through these methods (Settings GUI), never through a generic
+    // settings patch and never through MCP.
+    listTrustedCas() {
+      return load().settings.trustedCas || [];
+    },
+
+    addTrustedCas(pemText) {
+      const parsed = parseTrustedCas(pemText);
+      const data = load();
+      const existing = data.settings.trustedCas || [];
+      const merged = [...existing];
+      for (const ca of parsed) {
+        if (!merged.some((entry) => entry.fingerprint256 === ca.fingerprint256)) {
+          merged.push({ ...ca, addedAt: new Date().toISOString() });
+        }
+      }
+      if (merged.length > MAX_TRUSTED_CAS) throw new Error(`at most ${MAX_TRUSTED_CAS} trusted CAs`);
+      data.settings.trustedCas = merged;
+      save(data);
+      return merged;
+    },
+
+    removeTrustedCa(fingerprint256) {
+      const data = load();
+      data.settings.trustedCas = (data.settings.trustedCas || [])
+        .filter((ca) => ca.fingerprint256 !== fingerprint256);
+      save(data);
+      return data.settings.trustedCas;
     },
 
     // Only the keys present in the patch change.
@@ -832,6 +949,7 @@ function createStore(dir) {
           next.port = port;
         }
         if ('token' in input) next.token = input.token ? String(input.token) : null;
+        if ('allowEvaluate' in input) next.allowEvaluate = Boolean(input.allowEvaluate);
         if (next.enabled && !next.token) next.token = crypto.randomBytes(24).toString('hex');
         data.settings.mcp = next;
       }

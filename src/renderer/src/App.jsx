@@ -219,16 +219,16 @@ function Shell() {
           <div className="app-brand">
             <img
               className="app-logo"
-              src="./logo.png"
-              alt="Morph Browser"
+              src="./logo.svg"
+              alt="Night Browser"
               width={30}
               height={30}
               style={{ borderRadius: 8, display: 'block', flex: 'none' }}
             />
             {siderOpen && (
               <div className="app-brand-text">
-                <div className="app-brand-name">Morph Browser</div>
-                <div className="app-brand-sub">Local workspace</div>
+                <div className="app-brand-name">Night Browser</div>
+                <div className="app-brand-sub">NightNote · Local workspace</div>
               </div>
             )}
           </div>
@@ -281,7 +281,7 @@ function Shell() {
             <button
               type="button"
               className="side-item side-github"
-              onClick={() => api.openExternal('https://github.com/ppouria/morph-browser').catch(() => {})}
+              onClick={() => api.openExternal('https://github.com/parhamgame13-code/Night_browser').catch(() => {})}
               title="Project on GitHub"
             >
               <span className="side-icon"><GithubOutlined /></span>
@@ -313,7 +313,7 @@ function Shell() {
                     MIT
                   </button>
                   <span className="side-sep">·</span>
-                  <span className="side-copy">© 2026 ppouria</span>
+                  <span className="side-copy">NightNote · © 2026 ppouria</span>
                 </div>
               </div>
             )}
@@ -340,7 +340,7 @@ function Shell() {
                   action={(
                     <Space>
                       {update.status === 'available' && update.supported === false && (
-                        <Button size="small" type="primary" onClick={() => api.openExternal('https://github.com/ppouria/morph-browser/releases/latest').catch(() => {})}>
+                        <Button size="small" type="primary" onClick={() => api.openExternal('https://github.com/parhamgame13-code/Night_browser/releases/latest').catch(() => {})}>
                           Open release
                         </Button>
                       )}

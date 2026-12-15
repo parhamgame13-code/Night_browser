@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 // every lookup the process makes.
 dns.setDefaultResultOrder('ipv4first');
 const { spawn, execFile } = require('node:child_process');
-const { app, BrowserWindow, dialog, ipcMain, screen, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, safeStorage, screen, shell } = require('electron');
 const { createStore, normalizeProxy } = require('./store');
 const { findChromium, detectBrowserMajor, launch, stop, resolveMacBundle } = require('./chromium');
 const { startRelay, checkProxy, probeProxy, lookupGeo, lookupProxyLocation } = require('./proxy');
@@ -25,47 +25,20 @@ const { applyAutoStart } = require('./autostart');
 const { detectExecutable } = require('./system-kernel');
 const { writePrefs: writeFirefoxPrefs, buildArgs: buildFirefoxArgs, firefoxUserAgent } = require('./firefox');
 const { setCookies: setBidiCookies } = require('./bidi');
+const { planGeo } = require('./geo');
+const { parseTrustedCas, spkiFlag, publicView: trustedCaView } = require('./trusted-ca');
 
-// The app was called Browser Manager before the rename; profile data moves with it so existing
-// profiles keep working instead of starting from an empty store.
-const DATA_DIR_NAME = 'morph-browser';
-const LEGACY_DATA_DIR_NAME = 'browser-manager';
+const { resolveDataDir } = require('./data-dir');
 
 function useDataDir() {
-  const appData = app.getPath('appData');
-  const target = path.join(appData, DATA_DIR_NAME);
-  const legacy = path.join(appData, LEGACY_DATA_DIR_NAME);
-  if (!fs.existsSync(target) && fs.existsSync(legacy)) {
-    try {
-      fs.renameSync(legacy, target);
-    } catch {
-      fs.cpSync(legacy, target, { recursive: true });
-      fs.rmSync(legacy, { recursive: true, force: true });
-    }
-  }
-  // Downloaded kernels store an absolute path to their binary; the rename moved those folders.
-  const browsers = path.join(target, 'browsers');
-  if (fs.existsSync(browsers)) {
-    for (const kernel of fs.readdirSync(browsers)) {
-      const kernelDir = path.join(browsers, kernel);
-      if (!fs.statSync(kernelDir).isDirectory()) continue;
-      for (const version of fs.readdirSync(kernelDir)) {
-        const pointer = path.join(kernelDir, version, 'executable.txt');
-        if (!fs.existsSync(pointer)) continue;
-        const exe = fs.readFileSync(pointer, 'utf8');
-        if (exe.includes(legacy)) fs.writeFileSync(pointer, exe.split(legacy).join(target));
-      }
-    }
-  }
-
-  app.setPath('userData', target);
+  app.setPath('userData', resolveDataDir(app.getPath('appData')));
 }
 
-app.setName('Morph Browser');
-app.setDesktopName('morph-browser.desktop');
-if (process.platform === 'win32') app.setAppUserModelId('dev.morphbrowser.app');
+app.setName('Night Browser');
+app.setDesktopName('night-browser.desktop');
+if (process.platform === 'win32') app.setAppUserModelId('dev.nightbrowser.app');
 // Wayland and GNOME match a window to its desktop entry; this makes the dock show the app icon.
-app.commandLine.appendSwitch('class', 'morph-browser');
+app.commandLine.appendSwitch('class', 'night-browser');
 useDataDir();
 
 // In development the app runs from the checkout, so a desktop entry is written once to point the
@@ -80,17 +53,19 @@ function ensureDevDesktopEntry() {
     const content = [
       '[Desktop Entry]',
       'Type=Application',
-      'Name=Morph Browser',
-      'Comment=Multi-profile browser manager',
+      'Name=Night Browser',
+      'Comment=Night Browser — multi-profile browser manager (NightNote)',
       `Exec=${exec}`,
       `Icon=${icon}`,
       'Terminal=false',
       'Categories=Utility;',
-      'StartupWMClass=morph-browser',
+      'StartupWMClass=night-browser',
       '',
     ].join('\n');
     fs.mkdirSync(dir, { recursive: true });
-    const file = path.join(dir, 'morph-browser.desktop');
+    const file = path.join(dir, 'night-browser.desktop');
+    // Pre-rebrand dev entry; remove so the dock does not show a stale Morph Browser icon.
+    fs.rmSync(path.join(dir, 'morph-browser.desktop'), { force: true });
     if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== content) fs.writeFileSync(file, content);
   } catch (err) {
     console.error('desktop entry:', err.message);
@@ -243,16 +218,36 @@ function seedFor(profile) {
   return hash >>> 0;
 }
 
-function needsGeo(profile) {
-  const { timezone, language, location } = profile.fingerprint;
-  return [timezone.mode, language.mode, location.mode].includes('ip');
+// Trusted CAs from the environment (headless/VM operation): read once at startup, never
+// persisted. Stored CAs come from Settings. Both are explicit opt-ins; see trusted-ca.js.
+let envTrustedCas = [];
+function loadEnvTrustedCas() {
+  // NIGHT_TRUSTED_CA_FILE is the current name; MORPH_TRUSTED_CA_FILE (pre-rebrand) still works.
+  const varName = process.env.NIGHT_TRUSTED_CA_FILE ? 'NIGHT_TRUSTED_CA_FILE' : 'MORPH_TRUSTED_CA_FILE';
+  const file = process.env[varName];
+  if (!file) return;
+  try {
+    envTrustedCas = parseTrustedCas(fs.readFileSync(file, 'utf8'));
+    for (const ca of envTrustedCas) {
+      console.log(`trusted CA (env): ${ca.subject} [${ca.fingerprint256}]`);
+    }
+  } catch (err) {
+    console.error(`${varName}: ${err.message}`);
+    envTrustedCas = [];
+  }
 }
 
-// When the app could derive a country from the proxy, "Real" fields can follow it too. Custom
-// values always win, and the setting turns the automatic alignment off.
-function usesAutoGeo(profile) {
-  const { timezone, language, location } = profile.fingerprint;
-  return [timezone.mode, language.mode, location.mode].includes('real');
+function trustedCas() {
+  const stored = store ? store.listTrustedCas() : [];
+  const byFingerprint = new Map();
+  for (const ca of stored) byFingerprint.set(ca.fingerprint256, { ...ca, source: 'stored' });
+  for (const ca of envTrustedCas) byFingerprint.set(ca.fingerprint256, { ...ca, source: 'env' });
+  return [...byFingerprint.values()];
+}
+
+// Chromium-only: Firefox keeps its own trust store and does not get this flag.
+function trustedCaFlag() {
+  return spkiFlag(trustedCas());
 }
 
 // The change-IP URL is called before each launch, which is how rotating proxy services swap the exit IP.
@@ -322,7 +317,7 @@ function ensureProfileWindowIcon(profile, executable) {
   const source = path.join(__dirname, '..', 'build', 'badges', `${number}.png`);
   if (!fs.existsSync(source)) return null;
   try {
-    const cls = `morph-p${number}`;
+    const cls = `night-p${number}`;
     // An icon name in the hicolor theme is found by every desktop, unlike a path inside the app.
     const themeDir = path.join(app.getPath('home'), '.local', 'share', 'icons', 'hicolor', '256x256', 'apps');
     fs.mkdirSync(themeDir, { recursive: true });
@@ -335,7 +330,7 @@ function ensureProfileWindowIcon(profile, executable) {
     const content = [
       '[Desktop Entry]',
       'Type=Application',
-      `Name=Morph Browser #${number}`,
+      `Name=Night Browser #${number}`,
       'NoDisplay=true',
       `Exec="${executable}" %U`,
       `Icon=${cls}`,
@@ -355,9 +350,10 @@ function ensureProfileWindowIcon(profile, executable) {
 
 function removeProfileWindowIcon(profile) {
   if (process.platform !== 'linux' || !profile || !profile.number) return;
-  const cls = `morph-p${profile.number}`;
-  fs.rmSync(path.join(app.getPath('home'), '.local', 'share', 'applications', `${cls}.desktop`), { force: true });
-  fs.rmSync(path.join(app.getPath('home'), '.local', 'share', 'icons', 'hicolor', '256x256', 'apps', `${cls}.png`), { force: true });
+  for (const cls of [`night-p${profile.number}`, `morph-p${profile.number}`]) {
+    fs.rmSync(path.join(app.getPath('home'), '.local', 'share', 'applications', `${cls}.desktop`), { force: true });
+    fs.rmSync(path.join(app.getPath('home'), '.local', 'share', 'icons', 'hicolor', '256x256', 'apps', `${cls}.png`), { force: true });
+  }
 }
 
 function removeProfile(id) {
@@ -446,6 +442,22 @@ function appProxy() {
   return setting && setting.enabled && setting.proxy ? setting.proxy : null;
 }
 
+// The app proxy gets the same saved-location treatment as profile proxies: when a geo lookup
+// through it succeeds and no country is recorded yet, remember it so a later launch can still
+// align (country-level) when the IP providers are blocked.
+function rememberAppProxyCountry(geo) {
+  try {
+    const setting = store.getSettings().upstreamProxy;
+    if (!setting || !setting.proxy || (setting.proxy.location && setting.proxy.location.countryCode)) return;
+    if (!geo || !geo.countryCode) return;
+    store.setSettings({
+      upstreamProxy: { proxy: { ...setting.proxy, location: { countryCode: geo.countryCode, checkedAt: Date.now() } } },
+    });
+  } catch (err) {
+    console.error('app proxy location:', err.message);
+  }
+}
+
 // When a profile has a fallback configured, look at the primary proxy first. A dead proxy would
 // otherwise leave the browser without a connection.
 async function chooseProxy(profile, upstream = null) {
@@ -475,12 +487,17 @@ async function chooseProxy(profile, upstream = null) {
 // profile preference. The process is treated like Chromium once it is running.
 async function launchFirefoxProfile(id, profile, executable, proxy, uaVersion = null, upstream = null) {
   const kernel = 'firefox';
-  const autoGeo = store.getSettings().autoMatchGeo !== false
-    && Boolean(proxy || upstream)
-    && usesAutoGeo(profile);
-  const geo = (needsGeo(profile) || autoGeo) && (proxy || upstream)
-    ? await lookupGeo(proxy || upstream, { upstream: proxy ? upstream : null })
+  const plan = planGeo({
+    profile,
+    chosenProxy: proxy,
+    upstream,
+    autoMatchGeo: store.getSettings().autoMatchGeo,
+  });
+  const geo = plan.shouldLookup
+    ? await lookupGeo(plan.exitProxy, { upstream: plan.lookupUpstream })
     : null;
+  if (!proxy && upstream) rememberAppProxyCountry(geo);
+  const autoGeo = plan.autoGeo;
   const versions = await kernels.listVersions('firefox').catch(() => []);
   const version = uaVersion || profile.browserVersion || versions[0] || '128.0';
   const resolved = resolveFingerprint(profile.fingerprint, { os: profile.os, major: version, geo, autoGeo });
@@ -631,12 +648,19 @@ async function launchProfile(id) {
     if (profile.changeIpUrl && chosen.proxy && !chosen.fallback) await callChangeIp(profile.changeIpUrl);
 
     // "Based on IP" needs the exit IP's timezone and country; a failed lookup falls back to the
-    // real system values instead of blocking the launch.
-    const exitProxy = chosen.proxy || upstream;
-    const autoGeo = store.getSettings().autoMatchGeo !== false && Boolean(exitProxy) && usesAutoGeo(profile);
-    const geo = (needsGeo(profile) || autoGeo) && exitProxy
-      ? await lookupGeo(exitProxy, { upstream: chosen.proxy ? upstream : null })
+    // real system values instead of blocking the launch. The exit is the profile proxy when one
+    // is set, otherwise the app proxy; "No proxy" profiles align to neither (see geo.js).
+    const plan = planGeo({
+      profile,
+      chosenProxy: chosen.proxy,
+      upstream,
+      autoMatchGeo: store.getSettings().autoMatchGeo,
+    });
+    const geo = plan.shouldLookup
+      ? await lookupGeo(plan.exitProxy, { upstream: plan.lookupUpstream })
       : null;
+    if (!chosen.proxy && upstream) rememberAppProxyCountry(geo);
+    const autoGeo = plan.autoGeo;
 
     // A Chrome install on macOS is not a downloaded build, so the stored version can be
     // stale or absent; the binary's real major is the only safe one there.
@@ -734,6 +758,8 @@ async function launchProfile(id) {
         ...(resolved.mobile ? ['--touch-events=enabled'] : []),
         ...kernelFlags,
         ...classFlags,
+        // Explicit opt-in trusted CAs only; trusts exactly those issuer keys, nothing else.
+        ...(trustedCaFlag() ? [trustedCaFlag()] : []),
         ...splitLaunchArgs(profile.launchArgs),
       ],
       extensionDebugging: extensions.length > 0,
@@ -897,7 +923,7 @@ function setupIpc() {
     const payload = store.exportProfiles(ids);
     const { canceled, filePath } = await dialog.showSaveDialog({
       title: 'Export profiles',
-      defaultPath: `morph-browser-profiles-${new Date().toISOString().slice(0, 10)}.json`,
+      defaultPath: `night-browser-profiles-${new Date().toISOString().slice(0, 10)}.json`,
       filters: [{ name: 'JSON', extensions: ['json'] }],
     });
     if (canceled || !filePath) return { canceled: true };
@@ -1130,13 +1156,32 @@ function setupIpc() {
     return { ...exit, location };
   });
 
+  // The renderer never needs a trusted CA's PEM, only its identity.
+  const settingsView = (settings) => ({
+    ...settings,
+    trustedCas: (settings.trustedCas || []).map((ca) => trustedCaView(ca, 'stored')),
+  });
+
   ipcMain.handle('settings:get', () => {
     const settings = store.getSettings();
     const detected = findChromium({ configuredPath: settings.chromiumPath, vendorDir: VENDOR_DIR });
-    return { ...settings, detected, dataDir: app.getPath('userData') };
+    return { ...settingsView(settings), detected, dataDir: app.getPath('userData') };
   });
   ipcMain.handle('settings:set', async (_e, patch) => {
-    const settings = store.setSettings(patch);
+    // Trusted CAs change only through the dedicated handlers below.
+    const cleanPatch = { ...patch };
+    delete cleanPatch.trustedCas;
+    let settings = store.setSettings(cleanPatch);
+    if (cleanPatch.upstreamProxy && cleanPatch.upstreamProxy.proxy && settings.upstreamProxy.proxy) {
+      // Record the app proxy's exit country like a saved proxy's, so geo alignment has the
+      // country fallback even before the first launch lookup. Best effort: a failed lookup
+      // keeps the previously recorded country for the same endpoint.
+      const proxy = settings.upstreamProxy.proxy;
+      const location = await lookupProxyLocation(proxy, { timeoutMs: 8000 }).catch(() => null);
+      if (location) {
+        settings = store.setSettings({ upstreamProxy: { proxy: { ...proxy, location } } });
+      }
+    }
     if ('launchOnBoot' in patch) {
       try {
         applyAutoStart({ enabled: Boolean(settings.launchOnBoot), app, isPackaged: app.isPackaged });
@@ -1146,7 +1191,20 @@ function setupIpc() {
     }
     if ('updates' in patch && updater) updater.applySettings(settings);
     if ('mcp' in patch && mcpService) await mcpService.applySettings(settings);
-    return settings;
+    return settingsView(settings);
+  });
+
+  // Trusted CAs: GUI only, deliberately not exposed through MCP (see trusted-ca.js).
+  ipcMain.handle('trusted-ca:list', () => trustedCas().map((ca) => trustedCaView(ca, ca.source)));
+  ipcMain.handle('trusted-ca:add', (_e, pemText) => {
+    store.addTrustedCas(String(pemText || ''));
+    notify();
+    return trustedCas().map((ca) => trustedCaView(ca, ca.source));
+  });
+  ipcMain.handle('trusted-ca:remove', (_e, fingerprint256) => {
+    store.removeTrustedCa(String(fingerprint256 || ''));
+    notify();
+    return trustedCas().map((ca) => trustedCaView(ca, ca.source));
   });
   ipcMain.handle('mcp:status', () => (mcpService ? mcpService.getStatus() : null));
   ipcMain.handle('mcp:network', () => {
@@ -1169,7 +1227,7 @@ function setupIpc() {
     const settings = store.resetSettings();
     if (mcpService) await mcpService.applySettings(settings);
     notify();
-    return settings;
+    return settingsView(settings);
   });
   ipcMain.handle('app:info', () => ({
     version: app.getVersion(),
@@ -1189,6 +1247,7 @@ function setupIpc() {
     // Only the project page can be opened, so a compromised page cannot launch arbitrary URLs.
     const target = String(url || '');
     const allowed = [
+      'https://github.com/parhamgame13-code/Night_browser',
       'https://github.com/ppouria/morph-browser',
       'https://opensource.org/license/mit',
     ];
@@ -1260,7 +1319,7 @@ function createWindow() {
     ...(bounds ? { x: bounds.x, y: bounds.y } : {}),
     minWidth: 760,
     minHeight: 540,
-    title: 'Morph Browser',
+    title: 'Night Browser',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     backgroundColor: '#0d0f14',
     webPreferences: {
@@ -1302,7 +1361,10 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     ensureDevDesktopEntry();
-    store = createStore(app.getPath('userData'));
+    // safeStorage (OS keychain) encrypts the secret fields in store.json when available;
+    // the store falls back to an AES-256-GCM key file otherwise (see src/secrets.js).
+    store = createStore(app.getPath('userData'), { safeStorage });
+    loadEnvTrustedCas();
     seedBuiltinExtensions();
     const storedMcp = store.getSettings().mcp;
     if (storedMcp && storedMcp.enabled && !storedMcp.token) {
